@@ -154,18 +154,10 @@
   <project path="external/roboto-fonts" name="android_external_roboto-fonts" remote="xti" clone-depth="1" />
   <project path="external/piex" name="android_external_piex" remote="xti" clone-depth="1" />
   <project path="external/skia" name="android_external_skia" remote="xti" clone-depth="1" />
-  <project path="external/tigervnc" name="android_external_tigervnc" remote="xti" clone-depth="1" />
   <project path="hardware/interfaces" name="android_hardware_interfaces" remote="xti" clone-depth="1" />
   <project path="hardware/lineage/interfaces" name="android_hardware_lineage_interfaces" remote="xti" clone-depth="1" />
-  <project path="hardware/google/camera" name="android_hardware_google_camera" remote="xti" clone-depth="1" />
-  <project path="hardware/google/pixel" name="android_hardware_google_pixel" remote="xti" clone-depth="1" />
-  <project path="hardware/google/pixel-sepolicy" name="android_hardware_google_pixel-sepolicy" remote="xti" clone-depth="1" />
-  <project path="packages/apps/Backgrounds" name="android_packages_apps_Backgrounds" remote="xti" clone-depth="1" />
-  <project path="packages/apps/DesktopMode" name="android_packages_apps_DesktopMode" remote="xti" clone-depth="1" />
-  <project path="packages/apps/GameSpace" name="android_packages_apps_GameSpace" remote="xti" clone-depth="1" />
   <project path="packages/apps/ThemePicker" name="android_packages_apps_ThemePicker" remote="xti" clone-depth="1" />
   <project path="packages/apps/Updater" name="android_packages_apps_Updater" remote="xti" clone-depth="1" />
-  <project path="packages/services/VncFlinger" name="android_packages_services_VncFlinger" remote="xti" clone-depth="1" />
   <project path="packages/apps/WallpaperPicker2" name="android_packages_apps_WallpaperPicker2" remote="xti" clone-depth="1" />
   <project path="packages/apps/Contacts" name="android_packages_apps_Contacts" remote="xti" clone-depth="1" />
   <project path="packages/apps/DeskClock" name="android_packages_apps_DeskClock" remote="xti" clone-depth="1" />
@@ -173,13 +165,11 @@
   <project path="packages/apps/Launcher3" name="android_packages_apps_Launcher3" remote="xti" clone-depth="1" />
   <project path="packages/apps/Messaging" name="android_packages_apps_Messaging" remote="xti" clone-depth="1" />
   <project path="packages/apps/Nfc" name="android_packages_apps_Nfc" remote="xti" clone-depth="1" />
-  <project path="packages/apps/ParallelSpace" name="android_packages_apps_ParallelSpace" remote="xti" clone-depth="1" />
   <project path="packages/apps/Personalizations" name="android_packages_apps_Personalizations" remote="xti" clone-depth="1" />
   <project path="packages/apps/Settings" name="android_packages_apps_Settings" remote="xti" clone-depth="1" />
   <project path="packages/modules/Bluetooth" name="android_packages_modules_Bluetooth" remote="xti" clone-depth="1" />
   <project path="packages/modules/Permission" name="android_packages_modules_Permission" remote="xti" clone-depth="1" />
   <project path="packages/providers/MediaProvider" name="android_packages_providers_MediaProvider" remote="xti" clone-depth="1" />
-  <project path="packages/services/OmniJaws" name="packages_services_OmniJaws" remote="xti" clone-depth="1" />
   <project path="packages/services/Telecomm" name="android_packages_services_Telecomm" remote="xti" clone-depth="1" />
   <project path="packages/services/Telephony" name="android_packages_services_Telephony" remote="xti" clone-depth="1" />
   <project path="system/core" name="android_system_core" remote="xti" clone-depth="1" />
@@ -188,13 +178,16 @@
   <project path="system/memory/lmkd" name="android_system_memory_lmkd" remote="xti" clone-depth="1" />
   <project path="system/sepolicy" name="android_system_sepolicy" remote="xti" clone-depth="1" />
   <project path="vendor/addons" name="android_vendor_addons" remote="xti" clone-depth="1" />
-  <project path="vendor/rising-prebuilts" name="android_vendor_rising-prebuilts" remote="xti" clone-depth="1" />
-  <project path="vendor/pixel-framework" name="vendor_pixel-framework" remote="xti" clone-depth="1" />
   <project path="vendor/support" name="android_vendor_support" remote="xti" clone-depth="1" />
   <!-- vendor/lineage pinado no ultimo commit 1.4 Elysium (2023-11-04),
        antes do bump 1.6 Hayabusa de 2025 na branch thirteen do mirror -->
   <project path="vendor/lineage" name="android_vendor_rising" remote="xti"
            revision="41a80614607092b90aabe30c9ac1bdc3bbadce72" clone-depth="1" />
+
+  <!-- Fase 2 disco: fora Backgrounds/DesktopMode/GameSpace/ParallelSpace/
+       OmniJaws/VncFlinger/tigervnc/hardware-google/rising-prebuilts/
+       pixel-framework. Os PRODUCT_PACKAGES correspondentes sao removidos
+       via sed no build.sh (vendor/lineage/config/{common,rising}.mk). -->
 
   <!-- Eureka exynos7885 Android 13 (eureka_deps.xml oficial, branch
        Exynos7885-thirteen de Roynas-Android-Playground/local_manifests) -->
