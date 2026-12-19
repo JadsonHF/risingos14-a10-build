@@ -99,7 +99,9 @@ export WITH_GMS=false
 # lunch + mka com -j controlado (o riseup da RisingOS usa todos os cores
 # e pode estourar a RAM do runner).
 # shellcheck disable=SC1091
+set +u
 source build/envsetup.sh
+set -u
 # out/ no segundo disco do runner pra nao encher o disco da source
 if [ -d /mnt ] && sudo mkdir -p /mnt/out && sudo chown "$USER" /mnt/out 2>/dev/null; then
   mkdir -p /mnt/out
