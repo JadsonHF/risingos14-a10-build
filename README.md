@@ -118,7 +118,11 @@ arquivo `eureka_deps.xml`. O kit copia essa amarração:
 3. **Disco/RAM do runner**: source A13 + out + ccache é apertado. Mitigações
    no kit: shallow clone, sem qcom/pixel-extra/gms, WebView só arm64,
    limpeza de disco, `PRUNE_REPO=1` apaga o histórico `.repo` pós-sync,
-   ccache limitado a 15 GB, `-j4`, swap 8 GB. Mesmo assim pode estourar.
+   ccache limitado a 5 GB (era 15 GB; a run de 2026-12-18 morreu com
+   "No space left on device", então a correção liberou mais disco do runner,
+   deixou o sync mais silencioso e baixou o ccache pra 5 GB — run nova
+   necessária, reexecutar a antiga reaproveita o código sem a correção),
+   `-j4`, swap 8 GB. Mesmo assim pode estourar.
 4. **Repo privado consome minutos de Actions** do plano gratuito; um build
    de até 6 h pode comer boa parte da cota mensal. Público seria grátis,
    mas o Jadson mandou privado — fica privado.
@@ -161,3 +165,18 @@ arquivo `eureka_deps.xml`. O kit copia essa amarração:
    Cada rodada é um erro a menos; ROM remontada raramente passa de primeira.
 4. Se gerar zip: conferir md5, backup do boot no TWRP, flash, testar
    TikTok normal/Lite, Minecraft, troca de apps e Muse — os testes do Jadson.
+
+## Corte de disco (2026-12-18, apos 2x "No space left on device")
+
+- Manifesto: removidos cts, test/*, platform_testing, developers, tools/test e
+  prebuilts nao usados no bacon (android-emulator, qemu-kernel, ndk, gcc host
+  glibc+mingw, jdk8/9, clang-tools, vndk v28/v29, etc). Kernel Eureka usa
+  clang/lld, nao gcc. Mantidos clang, sdk, abi-dumps, webview arm64,
+  Backgrounds e rising-prebuilts (podem ser PRODUCT_PACKAGES).
+- repo init: --no-use-superproject --partial-clone --clone-filter=blob:none,
+  grupos -cts,-vts alem dos anteriores.
+- build.sh: libera mais toolcaches do runner (chrome, jvm, gradle, rustup...)
+  e apaga versoes de clang != r450784d apos o sync.
+- Estimativa: ~15-25 GB a menos no sync (testes/prebuilts em dobro: .repo +
+  working tree) + alguns GB de toolcache/clang. Nao garantido; se encher de
+  novo, proximo passo e editar o workflow (swap 8G->4G) ou maximize-build-space.
