@@ -96,13 +96,6 @@
        packages/modules/Connectivity), VtsHalTargetTestDefaults (test/vts,
        usado em hardware/interfaces), six e outros python vts, etc.
        Falha real 2026-12-19: art/test/Android.bp csuite_test. -->
-  <remove-project name="platform/prebuilts/android-emulator" />
-  <remove-project name="platform/prebuilts/jdk/jdk8" />
-  <remove-project name="platform/prebuilts/jdk/jdk9" />
-  <remove-project name="platform/prebuilts/ndk" />
-  <remove-project name="platform/prebuilts/qemu-kernel" />
-  <remove-project name="platform/test/mlts/benchmark" />
-  <remove-project name="platform/test/mlts/models" />
 
   <!-- RisingOS thirteen via mirror XTI -->
   <project path="android" name="android" remote="xti" clone-depth="1" />
