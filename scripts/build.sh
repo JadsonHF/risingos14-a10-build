@@ -67,6 +67,8 @@ fi
 # full_a10 + common_full_phone (que inclui rising.mk/version.mk 1.4).
 # Fase 2: tira PRODUCT_PACKAGES dos projetos removidos no manifesto
 sed -i '/inherit-product, packages\/services\/VncFlinger/d' vendor/lineage/config/common.mk
+# Backgrounds foi removido do manifesto mas continua em common_mobile.mk
+sed -i -E 's/\bBackgrounds\b//g' vendor/lineage/config/common_mobile.mk
 sed -i -E 's/\b(DesktopMode|GameSpace|OmniJaws|ParallelSpace|Updater|WallpaperPickerGoogleReleasePrebuilt|SystemUIGoogle|SettingsGoogle|PixelThemesStubPrebuilt|PixelThemesStub2022_and_newerPrebuilt|RepainterServicePriv|SettingsIntelligenceGooglePrebuilt)\b//g' vendor/lineage/config/rising.mk
 # WallpaperPicker2 (source) substitui o prebuilt do Google
 grep -q WallpaperPicker2 vendor/lineage/config/rising.mk || echo 'PRODUCT_PACKAGES += WallpaperPicker2' >> vendor/lineage/config/rising.mk
