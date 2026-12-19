@@ -108,6 +108,7 @@ export WITH_GMS=false
 # e pode estourar a RAM do runner).
 # shellcheck disable=SC1091
 # vendorsetup da Eureka tenta clonar local_manifests que ja existe
+sed -i 's/$(PATH_OVERRIDE_SOONG)//g' vendor/lineage/build/soong/Android.bp
 find device/samsung -name vendorsetup.sh -exec sed -i '/git clone.*local_manifests/d' {} + 2>/dev/null || true
 # envsetup/lunch/mka referenciam variaveis nao definidas (TOP foi a primeira);
 # manter +u durante todo o build, nao so no source.
