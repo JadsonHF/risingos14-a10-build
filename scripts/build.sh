@@ -46,6 +46,10 @@ echo "== disco depois do sync =="
 df -h . || true
 du -sh .repo 2>/dev/null || true
 
+# Fase 2: apaga peso pos-sync que o bacon nao usa
+rm -rf prebuilts/abi-dumps prebuilts/sdk/tools prebuilts/sdk/repo 2>/dev/null || true
+df -h . || true
+
 # Clang padrao da source e r450784d (soong cc/config); outras versoes pesam GBs
 find prebuilts/clang/host/linux-x86 -maxdepth 1 -type d -name 'clang-r*' ! -name 'clang-r450784d' -exec rm -rf {} + 2>/dev/null || true
 df -h . || true
@@ -61,6 +65,12 @@ fi
 # Produto manual: o gerador da Eureka procura vendor/rising/config/rising.mk,
 # mas na 1.4 o vendor esta em vendor/lineage. rising_a10.mk ja amarra
 # full_a10 + common_full_phone (que inclui rising.mk/version.mk 1.4).
+# Fase 2: tira PRODUCT_PACKAGES dos projetos removidos no manifesto
+sed -i '/inherit-product, packages\/services\/VncFlinger/d' vendor/lineage/config/common.mk
+sed -i -E 's/\b(DesktopMode|GameSpace|OmniJaws|ParallelSpace|Updater|WallpaperPickerGoogleReleasePrebuilt|SystemUIGoogle|SettingsGoogle|PixelThemesStubPrebuilt|PixelThemesStub2022_and_newerPrebuilt|RepainterServicePriv|SettingsIntelligenceGooglePrebuilt)\b//g' vendor/lineage/config/rising.mk
+# WallpaperPicker2 (source) substitui o prebuilt do Google
+grep -q WallpaperPicker2 vendor/lineage/config/rising.mk || echo 'PRODUCT_PACKAGES += WallpaperPicker2' >> vendor/lineage/config/rising.mk
+
 cp "$KIT_DIR/patches/a10/rising_a10.mk" device/samsung/a10/rising_a10.mk
 cp "$KIT_DIR/patches/a10/AndroidProducts.mk" device/samsung/a10/AndroidProducts.mk
 
@@ -74,11 +84,11 @@ test -f kernel/samsung/exynos7885/arch/arm64/configs/exynos7885-a10_defconfig
 echo "kernel Eureka R15_rom + exynos7885-a10_defconfig presentes"
 
 # --- ccache ----------------------------------------------------------------
-export USE_CCACHE=1
+export USE_CCACHE=0
 export CCACHE_EXEC="${CCACHE_EXEC:-/usr/bin/ccache}"
 export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
 if command -v ccache >/dev/null 2>&1; then
-  ccache -M 5G || true
+  ccache -M 2G || true
   ccache -z || true
 fi
 
