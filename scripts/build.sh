@@ -23,11 +23,15 @@ free -h || true
 
 # --- repo init -------------------------------------------------------------
 # Grupos fora: qcom e pixel-extra nao servem pro Exynos e pesam muito.
+# NAO excluir -cts/-vts: projetos desses grupos definem module types/
+# defaults/python libs usados por Android.bp mantidos (csuite_test,
+# cts_defaults, VtsHalTargetTestDefaults, six...) e o soong quebra na
+# analise mesmo sem compilar teste nenhum.
 # mips/darwin/notdefault fora como nos builds GSI da epoca.
 if [ ! -d .repo ]; then
   repo init -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH" --git-lfs --depth=1 \
     --no-use-superproject --partial-clone --clone-filter=blob:none \
-    -g default,-mips,-darwin,-notdefault,-qcom,-pixel-extra,-cts,-vts
+    -g default,-mips,-darwin,-notdefault,-qcom,-pixel-extra
 fi
 
 mkdir -p .repo/local_manifests
@@ -65,13 +69,10 @@ fi
 # Produto manual: o gerador da Eureka procura vendor/rising/config/rising.mk,
 # mas na 1.4 o vendor esta em vendor/lineage. rising_a10.mk ja amarra
 # full_a10 + common_full_phone (que inclui rising.mk/version.mk 1.4).
-# Fase 2: tira PRODUCT_PACKAGES dos projetos removidos no manifesto
-sed -i '/inherit-product, packages\/services\/VncFlinger/d' vendor/lineage/config/common.mk
-# Backgrounds foi removido do manifesto mas continua em common_mobile.mk
-sed -i -E 's/\bBackgrounds\b//g' vendor/lineage/config/common_mobile.mk
-sed -i -E 's/\b(DesktopMode|GameSpace|OmniJaws|ParallelSpace|Updater|WallpaperPickerGoogleReleasePrebuilt|SystemUIGoogle|SettingsGoogle|PixelThemesStubPrebuilt|PixelThemesStub2022_and_newerPrebuilt|RepainterServicePriv|SettingsIntelligenceGooglePrebuilt)\b//g' vendor/lineage/config/rising.mk
-# WallpaperPicker2 (source) substitui o prebuilt do Google
-grep -q WallpaperPicker2 vendor/lineage/config/rising.mk || echo 'PRODUCT_PACKAGES += WallpaperPicker2' >> vendor/lineage/config/rising.mk
+# Apps/extras da RisingOS restaurados em 2026-12-19 (Backgrounds,
+# DesktopMode, GameSpace, ParallelSpace, OmniJaws, Updater, VncFlinger,
+# rising-prebuilts, pixel-framework e pacotes Google/Pixel): os
+# PRODUCT_PACKAGES/inherit originais do vendor 1.4 ficam intactos, sem sed.
 
 
 # Confere se o vendor pinado e mesmo 1.4 Elysium antes de gastar horas.
