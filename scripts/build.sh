@@ -100,6 +100,12 @@ export WITH_GMS=false
 # e pode estourar a RAM do runner).
 # shellcheck disable=SC1091
 source build/envsetup.sh
+# out/ no segundo disco do runner pra nao encher o disco da source
+if [ -d /mnt ] && sudo mkdir -p /mnt/out && sudo chown "$USER" /mnt/out 2>/dev/null; then
+  mkdir -p /mnt/out
+  ln -sfn /mnt/out out
+  echo "out/ -> /mnt/out"
+fi
 lunch "rising_a10-${VARIANT}"
 mka bacon -j"$JOBS"
 
