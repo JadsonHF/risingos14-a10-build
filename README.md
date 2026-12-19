@@ -203,3 +203,15 @@ arquivo `eureka_deps.xml`. O kit copia essa amarração:
   com cache da source sincronizada (cache de Actions tem teto de 10 GB/repo,
   nao comporta a source; artifact tambem nao). Alternativa real seria
   compilar fora do GitHub (maquina com 16 GB RAM e 200 GB disco).
+
+## Apps restaurados (2026-12-19, pedido do Jadson)
+
+Com o repo publico durante o build (runner grande, 67 GB livres apos o
+sync), os apps/extras cortados na fase 2 voltaram: Backgrounds,
+DesktopMode, GameSpace, ParallelSpace, OmniJaws, Updater,
+VncFlinger/tigervnc, vendor/rising-prebuilts, vendor/pixel-framework,
+hardware/google/camera e pixel-sepolicy (pixel ja tinha voltado pelo
+powerstats). Os sed que tiravam os PRODUCT_PACKAGES Google/Pixel e o
+inherit do VncFlinger sairam do build.sh. Repos somam ~167 MB, impacto
+de disco desprezivel. Cortes pesados de prebuilts (emulator/ndk/jdk/
+gcc/qemu/vndk antigos) e a correcao csuite/cts/vts continuam.
