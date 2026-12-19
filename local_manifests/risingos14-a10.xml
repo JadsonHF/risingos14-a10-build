@@ -79,9 +79,6 @@
        publicamente e o build e vanilla; fora. -->
   <remove-project name="minaripenguin/android_vendor_gms" />
   <!-- WebView prebuilt so arm64 interessa; arm/x86/x86_64 pesam no runner -->
-  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_arm" />
-  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_x86" />
-  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_x86_64" />
 
   <!-- Corte de disco p/ runner: SO prebuilts pesados nao usados no bacon
        (emulator/gcc host/jdk8/jdk9/ndk/qemu/vndk antigos) e test/mlts
