@@ -101,17 +101,24 @@ export WITH_GMS=false
 # shellcheck disable=SC1091
 # vendorsetup da Eureka tenta clonar local_manifests que ja existe
 find device/samsung -name vendorsetup.sh -exec sed -i '/git clone.*local_manifests/d' {} + 2>/dev/null || true
+# envsetup/lunch/mka referenciam variaveis nao definidas (TOP foi a primeira);
+# manter +u durante todo o build, nao so no source.
 set +u
 source build/envsetup.sh
-set -u
-# out/ no segundo disco do runner pra nao encher o disco da source
-if [ -d /mnt ] && sudo mkdir -p /mnt/out && sudo chown "$USER" /mnt/out 2>/dev/null; then
-  mkdir -p /mnt/out
+# out/ no segundo disco do runner pra nao encher o disco da source, mas so
+# se ele tiver espaco de verdade (>=40 GB livres); senao fica no disco raiz,
+# que depois do sync ainda tinha 67 GB livres na run de 2026-12-19.
+df -h /mnt 2>/dev/null || true
+MNT_FREE_KB="$(df -Pk /mnt 2>/dev/null | awk 'NR==2 {print $4}')"
+if [ -n "$MNT_FREE_KB" ] && [ "$MNT_FREE_KB" -ge 41943040 ] && sudo mkdir -p /mnt/out && sudo chown "$USER" /mnt/out 2>/dev/null; then
   ln -sfn /mnt/out out
   echo "out/ -> /mnt/out"
+else
+  echo "out/ fica no disco raiz (/mnt sem espaco confirmado)"
 fi
 lunch "rising_a10-${VARIANT}"
 mka bacon -j"$JOBS"
+set -u
 
 # --- coleta ----------------------------------------------------------------
 OUT="out/target/product/a10"
