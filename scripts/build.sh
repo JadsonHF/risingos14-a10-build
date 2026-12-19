@@ -15,6 +15,8 @@ MANIFEST_BRANCH="thirteen"
 mkdir -p "$WORKDIR" "$ARTIFACTS"
 cd "$WORKDIR"
 
+# Libera disco extra do runner (toolcaches que nao usamos)
+sudo rm -rf /opt/hostedtoolcache /usr/local/share/powershell /usr/share/swift /usr/local/.ghcup /opt/az 2>/dev/null || true
 echo "== disco/memoria antes =="
 df -h . || true
 free -h || true
@@ -34,7 +36,7 @@ cp "$KIT_DIR/local_manifests/risingos14-a10.xml" .repo/local_manifests/
 # Shallow + current-branch pra caber no runner. Uma retentativa simples,
 # sync de ROM velha costuma falhar em projeto solto.
 sync_tree() {
-  repo sync -c --no-clone-bundle --optimized-fetch --prune --force-sync \
+  repo sync -q -c --no-clone-bundle --optimized-fetch --prune --force-sync \
     --no-tags -j"$JOBS"
 }
 sync_tree || { echo "sync falhou, tentando de novo em 30s"; sleep 30; sync_tree; }
@@ -71,7 +73,7 @@ export USE_CCACHE=1
 export CCACHE_EXEC="${CCACHE_EXEC:-/usr/bin/ccache}"
 export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
 if command -v ccache >/dev/null 2>&1; then
-  ccache -M "${CCACHE_SIZE:-15G}" || true
+  ccache -M 5G || true
   ccache -z || true
 fi
 
