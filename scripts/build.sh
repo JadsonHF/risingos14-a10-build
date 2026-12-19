@@ -80,6 +80,16 @@ fi
 sed -i -e '/^[[:space:]]*BtHelper[[:space:]]*$/d' \
        -e '/^[[:space:]]*RepainterServicePriv[[:space:]]*\\[[:space:]]*$/d' \
   vendor/lineage/config/rising.mk
+# Fail-fast: se o formato das linhas mudar, o sed nao pode falhar calado
+# e deixar pacote sem modulo pra analise do Soong quebrar horas depois.
+# (A linha de comentario "# BtHelper" nao casa: exige inicio so com espacos.)
+if grep -Eq '^[[:space:]]*(BtHelper|RepainterServicePriv)([[:space:]]|\\|$)' \
+     vendor/lineage/config/rising.mk; then
+  echo "ERRO: BtHelper/RepainterServicePriv ainda em vendor/lineage/config/rising.mk" >&2
+  grep -nE '^[[:space:]]*(BtHelper|RepainterServicePriv)' vendor/lineage/config/rising.mk >&2
+  exit 1
+fi
+echo "rising.mk sem BtHelper/RepainterServicePriv confirmado"
 
 
 # Confere se o vendor pinado e mesmo 1.4 Elysium antes de gastar horas.
@@ -108,14 +118,24 @@ export WITH_GMS=false
 # e pode estourar a RAM do runner).
 # shellcheck disable=SC1091
 # vendorsetup da Eureka tenta clonar local_manifests que ja existe
-python3 - <<'PYEOF'
-import pathlib,re
-f=pathlib.Path('vendor/lineage/build/soong/Android.bp'); t=f.read_text()
-t=re.sub(r'cmd: ".*headers_install",','cmd: "make -C kernel/samsung/exynos7885 O=$(genDir) ARCH=arm64 headers_install",',t)
-t=t.replace('dep_root: "$(TARGET_KERNEL_SOURCE)",','dep_root: "kernel/samsung/exynos7885",')
-t=t.replace('arch/$(KERNEL_ARCH)/include/**/*','arch/arm64/include/**/*')
-f.write_text(t)
-PYEOF
+# NOTA (auditoria 2026-12-19): NAO reescrever o cmd de
+# generated_kernel_includes (vendor/lineage/build/soong/Android.bp) pra
+# concreto. As variaveis $(PATH_OVERRIDE_SOONG) $(KERNEL_MAKE_CMD)
+# $(KERNEL_MAKE_FLAGS) $(TARGET_KERNEL_SOURCE)
+# O=$(KERNEL_BUILD_OUT_PREFIX)$(genDir) ARCH=$(KERNEL_ARCH)
+# $(KERNEL_CROSS_COMPILE) sao expandidas pelo plugin lineage_generator
+# a partir do namespace lineageVarsPlugin, definido em
+# vendor/lineage/config/BoardConfigSoong.mk (via BoardConfigLineage.mk).
+# A Eureka nao inclui BoardConfigLineage.mk em nenhum BoardConfig, entao
+# o namespace nunca existia e cada run morria na proxima variavel
+# desconhecida. O cmd concreto ("make -C ... O=$(genDir) ...") passava
+# na analise (sobra so $(genDir), que o generator aceita), mas perdia
+# make/HOSTCC/CROSS_COMPILE/PATH absolutos do upstream e provavelmente
+# quebrava na execucao da regra. Correcao na causa: incluir
+# BoardConfigLineage.mk no BoardConfig do a10 (depois do envsetup,
+# abaixo), que tambem define lineageGlobalVars/lineageQcomVars/
+# lineageNvidiaVars usados pelo resto do Android.bp e exporta
+# TARGET_INIT_VENDOR_LIB da Eureka.
 find device/samsung -name vendorsetup.sh -exec sed -i '/git clone.*local_manifests/d' {} + 2>/dev/null || true
 # envsetup/lunch/mka referenciam variaveis nao definidas (TOP foi a primeira);
 # manter +u durante todo o build, nao so no source.
@@ -125,6 +145,39 @@ source build/envsetup.sh
 cp "$KIT_DIR/patches/a10/rising_a10.mk" device/samsung/a10/rising_a10.mk
 cp "$KIT_DIR/patches/a10/AndroidProducts.mk" device/samsung/a10/AndroidProducts.mk
 ls -l device/samsung/a10/rising_a10.mk device/samsung/a10/AndroidProducts.mk
+# Reaplica o sed do rising.mk caso o sync do vendorsetup tenha revertido
+# vendor/lineage, com o mesmo fail-fast.
+sed -i -e '/^[[:space:]]*BtHelper[[:space:]]*$/d' \
+       -e '/^[[:space:]]*RepainterServicePriv[[:space:]]*\\[[:space:]]*$/d' \
+  vendor/lineage/config/rising.mk
+if grep -Eq '^[[:space:]]*(BtHelper|RepainterServicePriv)([[:space:]]|\\|$)' \
+     vendor/lineage/config/rising.mk; then
+  echo "ERRO: BtHelper/RepainterServicePriv voltou pra rising.mk apos envsetup" >&2
+  exit 1
+fi
+# Causa raiz do unknown variable no generated_kernel_includes: incluir
+# BoardConfigLineage.mk (BoardConfigKernel + BoardConfigSoong) no fim do
+# BoardConfig do a10, depois do BoardConfigCommon da Eureka ja ter
+# setado TARGET_KERNEL_SOURCE/TARGET_KERNEL_ARCH/TARGET_KERNEL_*_FLAGS.
+# Idempotente e fail-fast: sem isso o lunch nem comeca.
+test -f vendor/lineage/config/BoardConfigLineage.mk
+test -f vendor/lineage/config/BoardConfigKernel.mk
+test -f vendor/lineage/config/BoardConfigSoong.mk
+grep -q "lineageVarsPlugin" vendor/lineage/config/BoardConfigSoong.mk
+grep -q 'generated_kernel_includes' vendor/lineage/build/soong/Android.bp
+if ! grep -qxF 'include vendor/lineage/config/BoardConfigLineage.mk' \
+       device/samsung/a10/BoardConfig.mk; then
+  printf '\n# RisingOS 1.4: define KERNEL_* + namespaces soong (lineageVarsPlugin etc.)\ninclude vendor/lineage/config/BoardConfigLineage.mk\n' \
+    >> device/samsung/a10/BoardConfig.mk
+fi
+grep -qxF 'include vendor/lineage/config/BoardConfigLineage.mk' \
+  device/samsung/a10/BoardConfig.mk
+# Ferramentas absolutas que o cmd original do generated_kernel_includes
+# vai usar (KERNEL_MAKE_CMD/HOSTCC em BoardConfigKernel.mk): conferir
+# agora, nao na execucao da regra.
+test -x prebuilts/build-tools/linux-x86/bin/make
+test -x prebuilts/clang/host/linux-x86/clang-r450784d/bin/clang
+echo "BoardConfigLineage incluido; lineageVarsPlugin/KERNEL_* serao exportados pro Soong"
 # out/ no segundo disco do runner pra nao encher o disco da source, mas so
 # se ele tiver espaco de verdade (>=40 GB livres); senao fica no disco raiz,
 # que depois do sync ainda tinha 67 GB livres na run de 2026-12-19.
