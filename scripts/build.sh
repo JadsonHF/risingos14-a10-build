@@ -71,8 +71,6 @@ sed -i -E 's/\b(DesktopMode|GameSpace|OmniJaws|ParallelSpace|Updater|WallpaperPi
 # WallpaperPicker2 (source) substitui o prebuilt do Google
 grep -q WallpaperPicker2 vendor/lineage/config/rising.mk || echo 'PRODUCT_PACKAGES += WallpaperPicker2' >> vendor/lineage/config/rising.mk
 
-cp "$KIT_DIR/patches/a10/rising_a10.mk" device/samsung/a10/rising_a10.mk
-cp "$KIT_DIR/patches/a10/AndroidProducts.mk" device/samsung/a10/AndroidProducts.mk
 
 # Confere se o vendor pinado e mesmo 1.4 Elysium antes de gastar horas.
 grep -q "RISING_VERSION := 1.4" vendor/lineage/config/version.mk
@@ -105,6 +103,10 @@ find device/samsung -name vendorsetup.sh -exec sed -i '/git clone.*local_manifes
 # manter +u durante todo o build, nao so no source.
 set +u
 source build/envsetup.sh
+# vendorsetup roda repo sync e apaga os patches; copiar depois dele
+cp "$KIT_DIR/patches/a10/rising_a10.mk" device/samsung/a10/rising_a10.mk
+cp "$KIT_DIR/patches/a10/AndroidProducts.mk" device/samsung/a10/AndroidProducts.mk
+ls -l device/samsung/a10/rising_a10.mk device/samsung/a10/AndroidProducts.mk
 # out/ no segundo disco do runner pra nao encher o disco da source, mas so
 # se ele tiver espaco de verdade (>=40 GB livres); senao fica no disco raiz,
 # que depois do sync ainda tinha 67 GB livres na run de 2026-12-19.
