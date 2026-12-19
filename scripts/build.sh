@@ -61,7 +61,7 @@ df -h . || true
 # Libera o historico git do .repo antes de compilar (so no CI: depois disso
 # nao da pra re-sincronizar sem baixar tudo de novo).
 if [ "${PRUNE_REPO:-0}" = "1" ]; then
-  rm -rf .repo/projects .repo/project-objects
+  # .repo mantido: kernel build usa repo rev-parse
   df -h . || true
 fi
 
