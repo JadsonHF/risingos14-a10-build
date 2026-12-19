@@ -103,8 +103,6 @@
   <remove-project name="platform/prebuilts/jdk/jdk9" />
   <remove-project name="platform/prebuilts/ndk" />
   <remove-project name="platform/prebuilts/qemu-kernel" />
-  <remove-project name="platform/prebuilts/vndk/v28" />
-  <remove-project name="platform/prebuilts/vndk/v29" />
   <remove-project name="platform/test/mlts/benchmark" />
   <remove-project name="platform/test/mlts/models" />
 
