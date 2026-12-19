@@ -199,5 +199,14 @@
   <project path="hardware/samsung_slsi-linaro/exynos" name="android_hardware_samsung_slsi-linaro_exynos" remote="eureka-slsi-linaro" clone-depth="1" />
   <project path="hardware/samsung_slsi-linaro/config" name="android_hardware_samsung_slsi-linaro_config" remote="eureka-slsi-linaro" clone-depth="1" />
   <project path="hardware/samsung_slsi-linaro/openmax" name="android_hardware_samsung_slsi-linaro_openmax" remote="eureka-slsi-linaro" clone-depth="1" />
+  <!-- WebView: no manifesto base o Android.mk vinha por linkfile do
+       projeto patches (revision="main"), mas o patches main de hoje nao
+       tem mais Android.mk/CleanSpec.mk/README: o linkfile vira symlink
+       quebrado e o ckati morre em "external/chromium-webview/Android.mk:
+       No such file or directory" (run 2026-12-19 14:53). Remover o
+       patches mata os linkfiles quebrados (e evita conflito com o
+       Android.mk real abaixo); o projeto principal traz o Android.mk
+       de verdade e o prebuilt/arm64 do manifesto base traz o APK. -->
+  <remove-project name="LineageOS/android_external_chromium-webview_patches" />
   <project path="external/chromium-webview" name="android_external_chromium-webview" remote="lineage-cp" revision="main" clone-depth="1" />
 </manifest>
