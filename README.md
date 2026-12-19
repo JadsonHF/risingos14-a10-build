@@ -1,1 +1,163 @@
-# risingos14-a10-build
+# RisingOS 1.4 Elysium (Android 13) — Galaxy A10 (SM-A105M)
+
+Kit de build da ROM completa RisingOS 1.4 com kernel Eureka, preparado em
+2026-12-18 a pedido do Jadson. **Nada foi publicado.** O Jadson autorizou:
+"Se precisar faz repositório faz privado" — se for pro GitHub, é repo
+**privado**, nunca público. A criação do repo fica com o agente principal,
+pra confirmar conta/acesso.
+
+Não há garantia de que compila de primeira: é source de 2023 remontada de
+mirror. O primeiro build é que revela os erros reais.
+
+## Estado resumido
+
+- A branch `thirteen` da RisingOS **não existe mais** na org atual
+  RisingTechOSS (só `fourteen`). Verificado com `git ls-remote` em
+  2026-12-18.
+- Mas existe mirror completo: **RisingOS-XTI** tem o manifesto `thirteen` e
+  todos os ~53 repos de componente da RisingOS em `thirteen` (verificados um
+  a um com `git ls-remote`).
+- O `vendor/lineage` (android_vendor_rising) do mirror foi bumpado pra
+  1.6 Hayabusa em 2025; o kit pina o último commit 1.4 Elysium FINAL
+  (`41a80614607092b90aabe30c9ac1bdc3bbadce72`, 2023-11-04).
+- Device tree, vendor proprietário e kernel Eureka Android 13 existem e as
+  branches conferem. As dependências são exatamente as do
+  `eureka_deps.xml` oficial da Eureka pra Android 13.
+- Lunch: **`rising_a10-userdebug`** (produto manual em `patches/a10/`,
+  porque o gerador da Eureka procura `vendor/rising/config/rising.mk` e na
+  1.4 o vendor mora em `vendor/lineage`).
+
+## Fontes verificadas (2026-12-18)
+
+### RisingOS 1.4
+
+- Manifesto original: `https://github.com/RisingTechOSS/android`
+  branch `thirteen` — **apagada** (só `fourteen`,
+  `5b8deb32004309cb907ef6864c124c4994169af8`). Builds GSI da época
+  (MisterZtr/RisingOS_gsi, realahnet/treble_rising) confirmam que o init era
+  `repo init -u https://github.com/RisingTechOSS/android -b thirteen`.
+- Mirror usado: `https://github.com/RisingOS-XTI/android` branch `thirteen`
+  (`63f1878fa8078710912b42f22ebea01a4cfed295`). O `default.xml` é base
+  LineageOS 20 (Android 13, AOSP `android-13.0.0_r75`) + snippets
+  lineage/pixel/external/rising.
+- `snippets/rising.xml` aponta os componentes pra `RisingTechOSS/*`
+  `thirteen` (mortos); o local manifest remapeia todos pra
+  `RisingOS-XTI/*` `thirteen`, que existem (build/soong, frameworks/base,
+  Settings, Launcher3, system/sepolicy, vendor/addons,
+  vendor/rising-prebuilts etc. — lista completa no XML).
+- Vendor: `https://github.com/RisingOS-XTI/android_vendor_rising`
+  branch `thirteen`; `config/version.mk` no commit pinado diz
+  `RISING_VERSION := 1.4`, `RISING_CODENAME := Elysium`, `FINAL`.
+  Na 1.4 ele é montado em **`vendor/lineage`** e o
+  `config/common.mk` inclui `config/rising.mk` + `config/version.mk`.
+- `vendor/gms` original (gitlab `minaripenguin/android_vendor_gms`,
+  `tm-qpr3`) não responde publicamente → removido; build **vanilla**,
+  `WITH_GMS=false`, `TARGET_USES_MINI_GAPPS=false`.
+- Projetos QCOM/Pixel-extra do manifesto: removidos/excluídos por grupo
+  (`-qcom,-pixel-extra`), não servem pro Exynos e pesam no runner.
+  WebView prebuilt mantido só arm64.
+
+### Eureka exynos7885 (device + vendor + kernel)
+
+Amarração oficial Android 13: `eurekadevelopment/local_manifests` aponta pra
+`Roynas-Android-Playground/local_manifests` branch `Exynos7885-thirteen`,
+arquivo `eureka_deps.xml`. O kit copia essa amarração:
+
+- Device tree: `https://github.com/eurekadevelopment/android_device_samsung_exynos7885`
+  branch `android-13` (`13f8c7229cb800b319639db9be534796010d2214`, repo
+  arquivado). Contém `a10/`, `a10dd/`, `a20/`, `universal7885-common/`.
+  `a10/BoardConfig.mk`: `TARGET_KERNEL_CONFIG := exynos7885-a10_defconfig`,
+  system 3.31 GB, vendor 394264576 bytes, assert `a10,a10dd`.
+  `a10/full_a10.mk`: core_64_bit + full_base_telephony, modelo SM-A105F
+  (o produto do kit ajusta pra SM-A105M).
+- Vendor proprietário: `https://github.com/eurekadevelopment/android_vendor_samsung_exynos7885`
+  branch `android-13` (`59ac7f279436bd0271c892981e6d9761cb14c8e3`), montado em
+  `vendor/samsung` (blobs em `a10/proprietary`).
+- Kernel: `https://github.com/eurekadevelopment/Eureka-Kernel-Exynos7885-Q-R-S`
+  branch `R15_rom` (`ae00ffd369ac03d49879c0a0c57f20b050552823`), montado em
+  `kernel/samsung/exynos7885` (é o `TARGET_KERNEL_SOURCE` do
+  BoardConfigCommon), com `arch/arm64/configs/exynos7885-a10_defconfig`.
+  Build inline com o clang prebuilt da árvore (r416183b via snippet lineage).
+- Dependências de hardware/sepolicy do `eureka_deps.xml` (todas verificadas
+  existentes): `hardware/samsung_slsi/libbt`, `scsc_wifibt/wifi_hal`,
+  `scsc_wifibt/wpa_supplicant_lib` (LineageOS `lineage-20`);
+  `device/samsung_slsi/sepolicy` e `hardware/samsung-ext/interfaces`
+  (Roynas `lineage-20`); `hardware/samsung` (Roynas `thirteen`);
+  `hardware/samsung_slsi-linaro/{graphics,exynos,config,openmax}`
+  (Eureka `lineage-19.1`). São exatamente os includes do
+  `universal7885-common/BoardConfigCommon.mk`
+  (`hardware/samsung_slsi-linaro/config/BoardConfig7885.mk`,
+  `device/samsung_slsi/sepolicy/sepolicy.mk`,
+  `hardware/samsung-ext/interfaces/sepolicy/SEPolicy.mk`).
+- Precedente: crDroid 9 (Android 13) pra A20/A20e e DerpFest 13 pro A10
+  usaram essa mesma combinação device `android-13` + kernel `R15_rom` +
+  vendor `android-13`. RisingOS 1.1 Babylon já saiu pro A10 pela Eureka
+  (maio/2023, kernel EK-R11.5); a 1.4 nunca saiu pra ele.
+
+## Arquivos do kit
+
+- `local_manifests/risingos14-a10.xml` — remapeia RisingTechOSS→RisingOS-XTI,
+  remove QCOM/GMS/WebView x86, pina o vendor 1.4 e adiciona as deps Eureka.
+- `patches/a10/rising_a10.mk` + `patches/a10/AndroidProducts.mk` — produto
+  `rising_a10` vanilla, sem blur/Face Unlock (2 GB de RAM), bootanimation 720.
+- `scripts/build.sh` — repo init (shallow, sem qcom/pixel-extra), sync com
+  retentativa, aplica o produto, confere versão 1.4 e defconfig, ccache,
+  `lunch rising_a10-userdebug`, `mka bacon -j4`, coleta zip + md5.
+- `.github/workflows/build.yml` — runner `ubuntu-22.04`, timeout 360 min,
+  libera disco, swap 8 GB, deps A13, cache de ccache, sobe zip e log como
+  artifact (14 dias). Só roda manual (`workflow_dispatch`).
+
+## Riscos concretos
+
+1. **Mirror não-oficial**: RisingOS-XTI é backup de terceiros. Os repos
+   existem e o vendor confere 1.4, mas ninguém garante que cada componente
+   está byte a byte igual ao original de 2023, nem que vai continuar no ar.
+2. **Sync**: ~centenas de projetos de 2023 (LineageOS 20, AOSP r75, forks
+   minaripenguin, faceunlock no GitLab). Qualquer repo apagado/renomeado
+   quebra o sync; só o primeiro sync mostra quais.
+3. **Disco/RAM do runner**: source A13 + out + ccache é apertado. Mitigações
+   no kit: shallow clone, sem qcom/pixel-extra/gms, WebView só arm64,
+   limpeza de disco, `PRUNE_REPO=1` apaga o histórico `.repo` pós-sync,
+   ccache limitado a 15 GB, `-j4`, swap 8 GB. Mesmo assim pode estourar.
+4. **Repo privado consome minutos de Actions** do plano gratuito; um build
+   de até 6 h pode comer boa parte da cota mensal. Público seria grátis,
+   mas o Jadson mandou privado — fica privado.
+5. **Compatibilidade device × RisingOS 1.4**: a device tree `android-13`
+   foi feita pra ROMs base Lineage/crDroid A13 e o gerador dela até conhece
+   Rising, mas nunca foi buildada contra a 1.4 Elysium. Esperar atrito em:
+   SELinux/sepolicy (tipos duplicados com o `system/sepolicy` da Rising),
+   VNDK/HALs antigos (blobs Samsung era Android 11, `VENDOR_SECURITY_PATCH
+   2021-12-01`), VINTF manifest, câmera/áudio/RIL, e pacotes que a Rising
+   espera (SystemUIGoogle, SettingsGoogle, WallpaperPickerGoogleReleasePrebuilt
+   vêm de vendor/pixel-framework e rising-prebuilts do mirror).
+6. **Kernel 4.4 inline** com clang da árvore: a Eureka buildava assim nas
+   ROMs A13 dela, mas qualquer flag nova do build/make da Rising pode
+   quebrar. Fallback (não aplicado): boot prebuilt do Eureka R15/BakaSU já
+   compilado — só se o Jadson aprovar trocar o inline.
+7. **Tamanho das imagens**: system tem teto de 3.31 GB e vendor de
+   ~376 MB na partição do A10; Rising vanilla pode passar do system e o
+   build só avisa no fim (ou o flash aborta). Aí seria cortar apps pesados
+   (Backgrounds, DesktopMode, ParallelSpace, GameSpace) numa segunda rodada.
+8. **Boot**: compilar ≠ bootar. Fingerprint do produto é o stock A11
+   (sem spoof cheetah), Play Integrity tende a continuar sem passar, e
+   TikTok/Minecraft/Muse só testando no aparelho, com backup do boot antes.
+
+## O que só o primeiro build revela
+
+- Se todos os projetos do manifesto ainda sincronizam.
+- Erros de Soong/make da combinação Rising 1.4 × device tree Eureka.
+- Conflitos de sepolicy e VINTF.
+- Se o kernel R15_rom compila inline nessa árvore.
+- Se system/vendor cabem nas partições do A10.
+- Se o zip gerado instala e boota (logcat da primeira subida).
+
+## Próximos passos
+
+1. Agente principal cria o repo **privado** na conta do Jadson
+   (nome sugerido: `risingos14-a10-build`), sobe este kit e confirma acesso.
+2. Rodar o workflow manualmente (`workflow_dispatch`, variant `userdebug`).
+3. Se falhar: baixar o artifact `build-log`, corrigir o erro concreto
+   (sync → patch no local manifest; compile → patch em `patches/`), repetir.
+   Cada rodada é um erro a menos; ROM remontada raramente passa de primeira.
+4. Se gerar zip: conferir md5, backup do boot no TWRP, flash, testar
+   TikTok normal/Lite, Minecraft, troca de apps e Muse — os testes do Jadson.
