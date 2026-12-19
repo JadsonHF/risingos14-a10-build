@@ -99,6 +99,8 @@ export WITH_GMS=false
 # lunch + mka com -j controlado (o riseup da RisingOS usa todos os cores
 # e pode estourar a RAM do runner).
 # shellcheck disable=SC1091
+# vendorsetup da Eureka tenta clonar local_manifests que ja existe
+find device/samsung -name vendorsetup.sh -exec sed -i '/git clone.*local_manifests/d' {} + 2>/dev/null || true
 set +u
 source build/envsetup.sh
 set -u
