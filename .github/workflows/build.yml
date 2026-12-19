@@ -21,8 +21,8 @@ jobs:
     runs-on: ubuntu-22.04
     timeout-minutes: 360
     env:
-      WORKDIR: /mnt/build/risingos14
-      ARTIFACTS: /mnt/build/artifacts
+      WORKDIR: /home/runner/risingos14
+      ARTIFACTS: /home/runner/artifacts
       PRUNE_REPO: "1"
       CCACHE_DIR: /home/runner/.ccache
       CCACHE_SIZE: 2G
@@ -31,27 +31,21 @@ jobs:
       - name: Checkout do kit
         uses: actions/checkout@v4
 
-      - name: Maximizar disco (junta / e /mnt num volume so)
-        uses: easimon/maximize-build-space@master
-        with:
-          root-reserve-mb: 8192
-          temp-reserve-mb: 1024
-          remove-dotnet: "true"
-          remove-android: "true"
-          remove-haskell: "true"
-          remove-codeql: "true"
-          remove-docker-images: "true"
-          build-mount-path: /mnt/build
+      - name: Liberar disco do runner
+        run: |
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /usr/local/share/boost /opt/hostedtoolcache "$AGENT_TOOLSDIRECTORY" || true
+          sudo docker image prune -af || true
+          df -h
 
       - name: Conferir disco
         run: df -h
 
       - name: Swap extra (soong em 16 GB pode apertar)
         run: |
-          sudo fallocate -l 4G /swapfile2 || sudo dd if=/dev/zero of=/swapfile2 bs=1M count=4096
-          sudo chmod 600 /swapfile2
-          sudo mkswap /swapfile2
-          sudo swapon /swapfile2
+          sudo fallocate -l 4G /mnt/swapfile2 || sudo dd if=/dev/zero of=/mnt/swapfile2 bs=1M count=4096
+          sudo chmod 600 /mnt/swapfile2
+          sudo mkswap /mnt/swapfile2
+          sudo swapon /mnt/swapfile2
           free -h
 
       - name: Dependencias de build (Android 13)
@@ -87,7 +81,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: risingos14-a10-${{ inputs.variant }}
-          path: /mnt/build/artifacts/
+          path: /home/runner/artifacts/
           retention-days: 14
 
       - name: Subir log (sempre, pra diagnosticar falha)
