@@ -51,7 +51,7 @@ df -h . || true
 du -sh .repo 2>/dev/null || true
 
 # Fase 2: apaga peso pos-sync que o bacon nao usa
-rm -rf prebuilts/abi-dumps prebuilts/sdk/tools prebuilts/sdk/repo 2>/dev/null || true
+# prebuilts/sdk/tools e abi-dumps sao usados na analise do Soong, manter
 df -h . || true
 
 # Clang padrao da source e r450784d (soong cc/config); outras versoes pesam GBs
@@ -72,7 +72,14 @@ fi
 # Apps/extras da RisingOS restaurados em 2026-12-19 (Backgrounds,
 # DesktopMode, GameSpace, ParallelSpace, OmniJaws, Updater, VncFlinger,
 # rising-prebuilts, pixel-framework e pacotes Google/Pixel): os
-# PRODUCT_PACKAGES/inherit originais do vendor 1.4 ficam intactos, sem sed.
+# PRODUCT_PACKAGES/inherit originais do vendor 1.4 ficam intactos, com
+# uma excecao: BtHelper e RepainterServicePriv nao tem modulo definido
+# em nenhum projeto que sincroniza (vinham do vendor/gms removido e/ou
+# de projeto qcom excluido); sem eles a analise nao depende do EPPE
+# desligado (TARGET_DISABLE_EPPE=true) pra nao quebrar.
+sed -i -e '/^[[:space:]]*BtHelper[[:space:]]*$/d' \
+       -e '/^[[:space:]]*RepainterServicePriv[[:space:]]*\\[[:space:]]*$/d' \
+  vendor/lineage/config/rising.mk
 
 
 # Confere se o vendor pinado e mesmo 1.4 Elysium antes de gastar horas.
