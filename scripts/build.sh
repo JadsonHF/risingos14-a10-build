@@ -1,0 +1,95 @@
+#!/usr/bin/env bash
+# RisingOS 1.4 Elysium (Android 13) - Galaxy A10 (a10/exynos7885)
+# Roda no runner do GitHub Actions (ou numa maquina com disco/RAM de sobra).
+# NAO roda na VM do Muse (6 GB RAM / disco apertado).
+set -euo pipefail
+
+KIT_DIR="${KIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
+WORKDIR="${WORKDIR:-$HOME/risingos14}"
+VARIANT="${VARIANT:-userdebug}"
+JOBS="${JOBS:-4}"
+ARTIFACTS="${ARTIFACTS:-$KIT_DIR/artifacts}"
+MANIFEST_URL="https://github.com/RisingOS-XTI/android"
+MANIFEST_BRANCH="thirteen"
+
+mkdir -p "$WORKDIR" "$ARTIFACTS"
+cd "$WORKDIR"
+
+echo "== disco/memoria antes =="
+df -h . || true
+free -h || true
+
+# --- repo init -------------------------------------------------------------
+# Grupos fora: qcom e pixel-extra nao servem pro Exynos e pesam muito.
+# mips/darwin/notdefault fora como nos builds GSI da epoca.
+if [ ! -d .repo ]; then
+  repo init -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH" --git-lfs --depth=1 \
+    -g default,-mips,-darwin,-notdefault,-qcom,-pixel-extra
+fi
+
+mkdir -p .repo/local_manifests
+cp "$KIT_DIR/local_manifests/risingos14-a10.xml" .repo/local_manifests/
+
+# --- sync ------------------------------------------------------------------
+# Shallow + current-branch pra caber no runner. Uma retentativa simples,
+# sync de ROM velha costuma falhar em projeto solto.
+sync_tree() {
+  repo sync -c --no-clone-bundle --optimized-fetch --prune --force-sync \
+    --no-tags -j"$JOBS"
+}
+sync_tree || { echo "sync falhou, tentando de novo em 30s"; sleep 30; sync_tree; }
+
+echo "== disco depois do sync =="
+df -h . || true
+du -sh .repo 2>/dev/null || true
+
+# Libera o historico git do .repo antes de compilar (so no CI: depois disso
+# nao da pra re-sincronizar sem baixar tudo de novo).
+if [ "${PRUNE_REPO:-0}" = "1" ]; then
+  rm -rf .repo/projects .repo/project-objects
+  df -h . || true
+fi
+
+# --- patches de compatibilidade --------------------------------------------
+# Produto manual: o gerador da Eureka procura vendor/rising/config/rising.mk,
+# mas na 1.4 o vendor esta em vendor/lineage. rising_a10.mk ja amarra
+# full_a10 + common_full_phone (que inclui rising.mk/version.mk 1.4).
+cp "$KIT_DIR/patches/a10/rising_a10.mk" device/samsung/a10/rising_a10.mk
+cp "$KIT_DIR/patches/a10/AndroidProducts.mk" device/samsung/a10/AndroidProducts.mk
+
+# Confere se o vendor pinado e mesmo 1.4 Elysium antes de gastar horas.
+grep -q "RISING_VERSION := 1.4" vendor/lineage/config/version.mk
+grep -q "RISING_CODENAME := Elysium" vendor/lineage/config/version.mk
+echo "vendor/lineage = RisingOS 1.4 Elysium confirmado"
+
+# Kernel inline Eureka R15_rom: defconfig do a10 tem que existir.
+test -f kernel/samsung/exynos7885/arch/arm64/configs/exynos7885-a10_defconfig
+echo "kernel Eureka R15_rom + exynos7885-a10_defconfig presentes"
+
+# --- ccache ----------------------------------------------------------------
+export USE_CCACHE=1
+export CCACHE_EXEC="${CCACHE_EXEC:-/usr/bin/ccache}"
+export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
+if command -v ccache >/dev/null 2>&1; then
+  ccache -M "${CCACHE_SIZE:-15G}" || true
+  ccache -z || true
+fi
+
+# Vanilla, sem GMS (reforcado aqui alem do produto).
+export WITH_GMS=false
+
+# --- build -----------------------------------------------------------------
+# lunch + mka com -j controlado (o riseup da RisingOS usa todos os cores
+# e pode estourar a RAM do runner).
+# shellcheck disable=SC1091
+source build/envsetup.sh
+lunch "rising_a10-${VARIANT}"
+mka bacon -j"$JOBS"
+
+# --- coleta ----------------------------------------------------------------
+OUT="out/target/product/a10"
+ls -lh "$OUT"/*.zip
+cp "$OUT"/*.zip "$ARTIFACTS/"
+( cd "$ARTIFACTS" && md5sum ./*.zip > md5sums.txt && cat md5sums.txt )
+command -v ccache >/dev/null 2>&1 && ccache -s || true
+echo "BUILD OK: zip em $ARTIFACTS"
