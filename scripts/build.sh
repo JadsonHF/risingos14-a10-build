@@ -108,7 +108,14 @@ export WITH_GMS=false
 # e pode estourar a RAM do runner).
 # shellcheck disable=SC1091
 # vendorsetup da Eureka tenta clonar local_manifests que ja existe
-sed -i 's/$(PATH_OVERRIDE_SOONG)//g' vendor/lineage/build/soong/Android.bp
+python3 - <<'PYEOF'
+import pathlib,re
+f=pathlib.Path('vendor/lineage/build/soong/Android.bp'); t=f.read_text()
+t=re.sub(r'cmd: ".*headers_install",','cmd: "make -C kernel/samsung/exynos7885 O=$(genDir) ARCH=arm64 headers_install",',t)
+t=t.replace('dep_root: "$(TARGET_KERNEL_SOURCE)",','dep_root: "kernel/samsung/exynos7885",')
+t=t.replace('arch/$(KERNEL_ARCH)/include/**/*','arch/arm64/include/**/*')
+f.write_text(t)
+PYEOF
 find device/samsung -name vendorsetup.sh -exec sed -i '/git clone.*local_manifests/d' {} + 2>/dev/null || true
 # envsetup/lunch/mka referenciam variaveis nao definidas (TOP foi a primeira);
 # manter +u durante todo o build, nao so no source.
