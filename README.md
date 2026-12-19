@@ -180,3 +180,26 @@ arquivo `eureka_deps.xml`. O kit copia essa amarração:
 - Estimativa: ~15-25 GB a menos no sync (testes/prebuilts em dobro: .repo +
   working tree) + alguns GB de toolcache/clang. Nao garantido; se encher de
   novo, proximo passo e editar o workflow (swap 8G->4G) ou maximize-build-space.
+
+## Fase 2 disco (2026-12-19, apos 3a falha "No space left")
+
+- Workflow: easimon/maximize-build-space junta / + /mnt num volume so
+  (~120 GB uteis), remove dotnet/android/haskell/codeql/docker; WORKDIR e
+  ARTIFACTS em /mnt/build; swap 8G->4G; cache de ccache removido e
+  USE_CCACHE=0 na primeira build (cache restaurado ocupava GBs).
+- Source: fora Backgrounds, DesktopMode, GameSpace, ParallelSpace, OmniJaws,
+  VncFlinger/tigervnc, hardware/google/*, vendor/rising-prebuilts e
+  vendor/pixel-framework. Verificado no vendor 1.4 pinado: eram
+  PRODUCT_PACKAGES em config/rising.mk e inherit em config/common.mk;
+  build.sh remove via sed (substituicao, preserva continuacoes do make) e
+  adiciona WallpaperPicker2 no lugar do prebuilt do Google.
+  Risco: Settings/SystemUI da Rising podem referenciar SystemUIGoogle/
+  SettingsGoogle; se o Soong reclamar, volta pixel-framework.
+- Pos-sync: apaga prebuilts/abi-dumps, sdk/tools, sdk/repo, clang != r450784d
+  e o .repo (ja existia). WebView arm64 mantido (ROM precisa).
+- Economia estimada: +30-50 GB uteis do volume unificado, ~1-2 GB de source,
+  4 GB de swap, sem ccache. Se ainda nao couber: runner maior e pago
+  (minutos cobrados, nao recomendado sem custo claro) ou build em 2 jobs
+  com cache da source sincronizada (cache de Actions tem teto de 10 GB/repo,
+  nao comporta a source; artifact tambem nao). Alternativa real seria
+  compilar fora do GitHub (maquina com 16 GB RAM e 200 GB disco).
