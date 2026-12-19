@@ -193,6 +193,13 @@
        vintf-compatibility-matrix-soong-rules). No manifesto base ele esta
        groups="vts,pdk" e o repo init exclui -vts, entao nao sincronizava.
        Re-adicionado sem o grupo vts. -->
+  <!-- hardware/google/pixel NAO pode sair: o powerstats da Eureka
+       (android.hardware.power.stats-service.exynos7, PRODUCT_PACKAGE em
+       universal7885-common.mk) depende de powerstats_pixel_defaults e
+       android.hardware.power.stats-impl.pixel, definidos so aqui.
+       Repo pequeno (~3,7 MB). -->
+  <project path="hardware/google/pixel" name="android_hardware_google_pixel" remote="xti" clone-depth="1" />
+
   <remove-project name="LineageOS/android_kernel_configs" />
   <project path="kernel/configs" name="android_kernel_configs" remote="lineage-cp" revision="lineage-20.0" groups="pdk" clone-depth="1" />
 
