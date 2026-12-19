@@ -1,0 +1,170 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!-- RisingOS 1.4 Elysium (Android 13) x Galaxy A10 (exynos7885) -->
+<!-- A org RisingTechOSS atual so tem a branch fourteen; os repos thirteen
+     vivem no mirror RisingOS-XTI (verificado 2026-12-18 via git ls-remote).
+     Este manifest remove os projetos RisingTechOSS/* e re-adiciona os
+     equivalentes RisingOS-XTI/* na branch thirteen. -->
+<manifest>
+  <remote name="xti" fetch="https://github.com/RisingOS-XTI" revision="thirteen" />
+  <remote name="eureka" fetch="https://github.com/eurekadevelopment" revision="android-13" />
+  <remote name="eureka-slsi-linaro" fetch="https://github.com/eurekadevelopment" revision="lineage-19.1" />
+  <remote name="lineage-cp" fetch="https://github.com/LineageOS" revision="lineage-20" />
+  <remote name="royna" fetch="https://github.com/Roynas-Android-Playground" revision="lineage-20" />
+
+  <!-- Remove projetos mortos/pesados do manifesto original -->
+  <remove-project name="RisingTechOSS/android" />
+  <remove-project name="RisingTechOSS/android_build_soong" />
+  <remove-project name="RisingTechOSS/android_build" />
+  <remove-project name="RisingTechOSS/android_art" />
+  <remove-project name="RisingTechOSS/android_bionic" />
+  <remove-project name="RisingTechOSS/android_bootable_recovery" />
+  <remove-project name="RisingTechOSS/android_frameworks_av" />
+  <remove-project name="RisingTechOSS/android_frameworks_base" />
+  <remove-project name="RisingTechOSS/android_frameworks_libs_net" />
+  <remove-project name="RisingTechOSS/android_frameworks_libs_systemui" />
+  <remove-project name="RisingTechOSS/android_frameworks_native" />
+  <remove-project name="RisingTechOSS/android_external_google-fonts_cutive-mono" />
+  <remove-project name="RisingTechOSS/android_external_noto-fonts" />
+  <remove-project name="RisingTechOSS/android_external_roboto-fonts" />
+  <remove-project name="RisingTechOSS/android_external_piex" />
+  <remove-project name="RisingTechOSS/android_external_skia" />
+  <remove-project name="RisingTechOSS/android_external_tigervnc" />
+  <remove-project name="RisingTechOSS/android_hardware_interfaces" />
+  <remove-project name="RisingTechOSS/android_hardware_lineage_interfaces" />
+  <remove-project name="RisingTechOSS/android_hardware_google_camera" />
+  <remove-project name="RisingTechOSS/android_hardware_google_pixel" />
+  <remove-project name="RisingTechOSS/android_hardware_google_pixel-sepolicy" />
+  <remove-project name="RisingTechOSS/android_packages_apps_Backgrounds" />
+  <remove-project name="RisingTechOSS/android_packages_apps_DesktopMode" />
+  <remove-project name="RisingTechOSS/android_packages_apps_GameSpace" />
+  <remove-project name="RisingTechOSS/android_packages_apps_ThemePicker" />
+  <remove-project name="RisingTechOSS/android_packages_apps_Updater" />
+  <remove-project name="RisingTechOSS/android_packages_services_VncFlinger" />
+  <remove-project name="RisingTechOSS/android_packages_apps_WallpaperPicker2" />
+  <remove-project name="RisingTechOSS/android_packages_apps_Contacts" />
+  <remove-project name="RisingTechOSS/android_packages_apps_DeskClock" />
+  <remove-project name="RisingTechOSS/android_packages_apps_Dialer" />
+  <remove-project name="RisingTechOSS/android_packages_apps_Launcher3" />
+  <remove-project name="RisingTechOSS/android_packages_apps_Messaging" />
+  <remove-project name="RisingTechOSS/android_packages_apps_Nfc" />
+  <remove-project name="RisingTechOSS/android_packages_apps_ParallelSpace" />
+  <remove-project name="RisingTechOSS/android_packages_apps_Personalizations" />
+  <remove-project name="RisingTechOSS/android_packages_apps_Settings" />
+  <remove-project name="RisingTechOSS/android_packages_modules_Bluetooth" />
+  <remove-project name="RisingTechOSS/android_packages_modules_Permission" />
+  <remove-project name="RisingTechOSS/android_packages_providers_MediaProvider" />
+  <remove-project name="RisingTechOSS/packages_services_OmniJaws" />
+  <remove-project name="RisingTechOSS/android_packages_services_Telecomm" />
+  <remove-project name="RisingTechOSS/android_packages_services_Telephony" />
+  <remove-project name="RisingTechOSS/android_system_core" />
+  <remove-project name="RisingTechOSS/android_system_libhwbinder" />
+  <remove-project name="RisingTechOSS/android_system_media" />
+  <remove-project name="RisingTechOSS/android_system_memory_lmkd" />
+  <remove-project name="RisingTechOSS/android_system_sepolicy" />
+  <remove-project name="RisingTechOSS/android_vendor_addons" />
+  <remove-project name="RisingTechOSS/android_vendor_rising-prebuilts" />
+  <remove-project name="RisingTechOSS/vendor_pixel-framework" />
+  <remove-project name="RisingTechOSS/android_vendor_support" />
+  <remove-project name="RisingTechOSS/android_vendor_rising" />
+  <remove-project name="RisingTechOSS/android_hardware_qcom_display_sm8150" />
+  <remove-project name="RisingTechOSS/android_hardware_qcom_audio_sm8350" />
+  <remove-project name="RisingTechOSS/android_hardware_qcom_display_sm8350" />
+  <remove-project name="RisingTechOSS/android_hardware_qcom_media_sm8350" />
+  <remove-project name="RisingTechOSS/android_vendor_qcom_opensource_display-commonsys-intf" />
+  <remove-project name="RisingTechOSS/android_vendor_qcom_opensource_display-commonsys" />
+  <remove-project name="RisingTechOSS/android_vendor_qcom_opensource_display" />
+  <remove-project name="RisingTechOSS/android_vendor_qcom_opensource_interfaces" />
+  <remove-project name="RisingTechOSS/android_kernel_google_modules_gpu" />
+  <!-- GMS: vendor/gms original (gitlab minaripenguin tm-qpr3) nao responde
+       publicamente e o build e vanilla; fora. -->
+  <remove-project name="minaripenguin/android_vendor_gms" />
+  <!-- WebView prebuilt so arm64 interessa; arm/x86/x86_64 pesam no runner -->
+  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_arm" />
+  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_x86" />
+  <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_x86_64" />
+
+  <!-- RisingOS thirteen via mirror XTI -->
+  <project path="android" name="android" remote="xti" clone-depth="1" />
+  <project path="build/soong" name="android_build_soong" remote="xti" clone-depth="1">
+    <linkfile src="root.bp" dest="Android.bp" />
+    <linkfile src="bootstrap.bash" dest="bootstrap.bash" />
+  </project>
+  <project path="build/make" name="android_build" remote="xti" clone-depth="1">
+    <linkfile src="CleanSpec.mk" dest="build/CleanSpec.mk" />
+    <linkfile src="buildspec.mk.default" dest="build/buildspec.mk.default" />
+    <linkfile src="core" dest="build/core" />
+    <linkfile src="envsetup.sh" dest="build/envsetup.sh" />
+    <linkfile src="target" dest="build/target" />
+    <linkfile src="tools" dest="build/tools" />
+  </project>
+  <project path="art" name="android_art" remote="xti" clone-depth="1" />
+  <project path="bionic" name="android_bionic" remote="xti" clone-depth="1" />
+  <project path="bootable/recovery" name="android_bootable_recovery" remote="xti" clone-depth="1" />
+  <project path="frameworks/av" name="android_frameworks_av" remote="xti" clone-depth="1" />
+  <project path="frameworks/base" name="android_frameworks_base" remote="xti" clone-depth="1" />
+  <project path="frameworks/libs/net" name="android_frameworks_libs_net" remote="xti" clone-depth="1" />
+  <project path="frameworks/libs/systemui" name="android_frameworks_libs_systemui" remote="xti" clone-depth="1" />
+  <project path="frameworks/native" name="android_frameworks_native" remote="xti" clone-depth="1" />
+  <project path="external/google-fonts/cutive-mono" name="android_external_google-fonts_cutive-mono" remote="xti" clone-depth="1" />
+  <project path="external/noto-fonts" name="android_external_noto-fonts" remote="xti" clone-depth="1" />
+  <project path="external/roboto-fonts" name="android_external_roboto-fonts" remote="xti" clone-depth="1" />
+  <project path="external/piex" name="android_external_piex" remote="xti" clone-depth="1" />
+  <project path="external/skia" name="android_external_skia" remote="xti" clone-depth="1" />
+  <project path="external/tigervnc" name="android_external_tigervnc" remote="xti" clone-depth="1" />
+  <project path="hardware/interfaces" name="android_hardware_interfaces" remote="xti" clone-depth="1" />
+  <project path="hardware/lineage/interfaces" name="android_hardware_lineage_interfaces" remote="xti" clone-depth="1" />
+  <project path="hardware/google/camera" name="android_hardware_google_camera" remote="xti" clone-depth="1" />
+  <project path="hardware/google/pixel" name="android_hardware_google_pixel" remote="xti" clone-depth="1" />
+  <project path="hardware/google/pixel-sepolicy" name="android_hardware_google_pixel-sepolicy" remote="xti" clone-depth="1" />
+  <project path="packages/apps/Backgrounds" name="android_packages_apps_Backgrounds" remote="xti" clone-depth="1" />
+  <project path="packages/apps/DesktopMode" name="android_packages_apps_DesktopMode" remote="xti" clone-depth="1" />
+  <project path="packages/apps/GameSpace" name="android_packages_apps_GameSpace" remote="xti" clone-depth="1" />
+  <project path="packages/apps/ThemePicker" name="android_packages_apps_ThemePicker" remote="xti" clone-depth="1" />
+  <project path="packages/apps/Updater" name="android_packages_apps_Updater" remote="xti" clone-depth="1" />
+  <project path="packages/services/VncFlinger" name="android_packages_services_VncFlinger" remote="xti" clone-depth="1" />
+  <project path="packages/apps/WallpaperPicker2" name="android_packages_apps_WallpaperPicker2" remote="xti" clone-depth="1" />
+  <project path="packages/apps/Contacts" name="android_packages_apps_Contacts" remote="xti" clone-depth="1" />
+  <project path="packages/apps/DeskClock" name="android_packages_apps_DeskClock" remote="xti" clone-depth="1" />
+  <project path="packages/apps/Dialer" name="android_packages_apps_Dialer" remote="xti" clone-depth="1" />
+  <project path="packages/apps/Launcher3" name="android_packages_apps_Launcher3" remote="xti" clone-depth="1" />
+  <project path="packages/apps/Messaging" name="android_packages_apps_Messaging" remote="xti" clone-depth="1" />
+  <project path="packages/apps/Nfc" name="android_packages_apps_Nfc" remote="xti" clone-depth="1" />
+  <project path="packages/apps/ParallelSpace" name="android_packages_apps_ParallelSpace" remote="xti" clone-depth="1" />
+  <project path="packages/apps/Personalizations" name="android_packages_apps_Personalizations" remote="xti" clone-depth="1" />
+  <project path="packages/apps/Settings" name="android_packages_apps_Settings" remote="xti" clone-depth="1" />
+  <project path="packages/modules/Bluetooth" name="android_packages_modules_Bluetooth" remote="xti" clone-depth="1" />
+  <project path="packages/modules/Permission" name="android_packages_modules_Permission" remote="xti" clone-depth="1" />
+  <project path="packages/providers/MediaProvider" name="android_packages_providers_MediaProvider" remote="xti" clone-depth="1" />
+  <project path="packages/services/OmniJaws" name="packages_services_OmniJaws" remote="xti" clone-depth="1" />
+  <project path="packages/services/Telecomm" name="android_packages_services_Telecomm" remote="xti" clone-depth="1" />
+  <project path="packages/services/Telephony" name="android_packages_services_Telephony" remote="xti" clone-depth="1" />
+  <project path="system/core" name="android_system_core" remote="xti" clone-depth="1" />
+  <project path="system/libhwbinder" name="android_system_libhwbinder" remote="xti" clone-depth="1" />
+  <project path="system/media" name="android_system_media" remote="xti" clone-depth="1" />
+  <project path="system/memory/lmkd" name="android_system_memory_lmkd" remote="xti" clone-depth="1" />
+  <project path="system/sepolicy" name="android_system_sepolicy" remote="xti" clone-depth="1" />
+  <project path="vendor/addons" name="android_vendor_addons" remote="xti" clone-depth="1" />
+  <project path="vendor/rising-prebuilts" name="android_vendor_rising-prebuilts" remote="xti" clone-depth="1" />
+  <project path="vendor/pixel-framework" name="vendor_pixel-framework" remote="xti" clone-depth="1" />
+  <project path="vendor/support" name="android_vendor_support" remote="xti" clone-depth="1" />
+  <!-- vendor/lineage pinado no ultimo commit 1.4 Elysium (2023-11-04),
+       antes do bump 1.6 Hayabusa de 2025 na branch thirteen do mirror -->
+  <project path="vendor/lineage" name="android_vendor_rising" remote="xti"
+           revision="41a80614607092b90aabe30c9ac1bdc3bbadce72" clone-depth="1" />
+
+  <!-- Eureka exynos7885 Android 13 (eureka_deps.xml oficial, branch
+       Exynos7885-thirteen de Roynas-Android-Playground/local_manifests) -->
+  <project path="device/samsung" name="android_device_samsung_exynos7885" remote="eureka" clone-depth="1" />
+  <project path="kernel/samsung/exynos7885" name="Eureka-Kernel-Exynos7885-Q-R-S" remote="eureka" revision="R15_rom" clone-depth="1" />
+  <project path="vendor/samsung" name="android_vendor_samsung_exynos7885" remote="eureka" clone-depth="1" />
+  <project path="hardware/samsung_slsi/libbt" name="android_hardware_samsung_slsi_libbt" remote="lineage-cp" clone-depth="1" />
+  <project path="hardware/samsung_slsi/scsc_wifibt/wifi_hal" name="android_hardware_samsung_slsi_scsc_wifibt_wifi_hal" remote="lineage-cp" clone-depth="1" />
+  <project path="hardware/samsung_slsi/scsc_wifibt/wpa_supplicant_lib" name="android_hardware_samsung_slsi_scsc_wifibt_wpa_supplicant_lib" remote="lineage-cp" clone-depth="1" />
+  <project path="device/samsung_slsi/sepolicy" name="android_device_samsung_slsi_sepolicy" remote="royna" clone-depth="1" />
+  <project path="hardware/samsung-ext/interfaces" name="hardware_samsung-extra_interfaces" remote="royna" clone-depth="1" />
+  <project path="hardware/samsung" name="android_hardware_samsung" remote="royna" revision="thirteen" clone-depth="1" />
+  <project path="hardware/samsung_slsi-linaro/graphics" name="android_hardware_samsung_slsi-linaro_graphics" remote="eureka-slsi-linaro" clone-depth="1" />
+  <project path="hardware/samsung_slsi-linaro/exynos" name="android_hardware_samsung_slsi-linaro_exynos" remote="eureka-slsi-linaro" clone-depth="1" />
+  <project path="hardware/samsung_slsi-linaro/config" name="android_hardware_samsung_slsi-linaro_config" remote="eureka-slsi-linaro" clone-depth="1" />
+  <project path="hardware/samsung_slsi-linaro/openmax" name="android_hardware_samsung_slsi-linaro_openmax" remote="eureka-slsi-linaro" clone-depth="1" />
+</manifest>
