@@ -83,6 +83,50 @@
   <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_x86" />
   <remove-project name="LineageOS/android_external_chromium-webview_prebuilt_x86_64" />
 
+  <!-- Corte de disco p/ runner: testes e prebuilts nao usados no bacon.
+       Kernel Eureka compila com clang/lld (BoardConfigCommon), gcc host fora.
+       Mantidos: prebuilts/clang, sdk, abi-dumps, manifest-merger, webview arm64. -->
+  <remove-project name="platform/cts" />
+  <remove-project name="platform/developers/build" />
+  <remove-project name="platform/platform_testing" />
+  <remove-project name="platform/prebuilts/android-emulator" />
+  <remove-project name="platform/prebuilts/asuite" />
+  <remove-project name="platform/prebuilts/checkcolor" />
+  <remove-project name="platform/prebuilts/checkstyle" />
+  <remove-project name="platform/prebuilts/clang-tools" />
+  <remove-project name="platform/prebuilts/cmdline-tools" />
+  <remove-project name="platform/prebuilts/devtools" />
+  <remove-project name="platform/prebuilts/gcc/linux-x86/host/x86_64-linux-glibc2.17-4.8" />
+  <remove-project name="platform/prebuilts/gcc/linux-x86/host/x86_64-w64-mingw32-4.8" />
+  <remove-project name="platform/prebuilts/gradle-plugin" />
+  <remove-project name="platform/prebuilts/jdk/jdk8" />
+  <remove-project name="platform/prebuilts/jdk/jdk9" />
+  <remove-project name="platform/prebuilts/ndk" />
+  <remove-project name="platform/prebuilts/ktlint" />
+  <remove-project name="platform/prebuilts/qemu-kernel" />
+  <remove-project name="platform/prebuilts/vndk/v28" />
+  <remove-project name="platform/prebuilts/vndk/v29" />
+  <remove-project name="platform/test/app_compat/csuite" />
+  <remove-project name="platform/test/cts-root" />
+  <remove-project name="platform/test/framework" />
+  <remove-project name="platform/test/mlts/benchmark" />
+  <remove-project name="platform/test/mlts/models" />
+  <remove-project name="platform/test/mts" />
+  <remove-project name="platform/test/vts" />
+  <remove-project name="platform/test/vts-testcase/fuzz" />
+  <remove-project name="platform/test/vts-testcase/hal" />
+  <remove-project name="platform/test/vts-testcase/hal-trace" />
+  <remove-project name="platform/test/vts-testcase/kernel" />
+  <remove-project name="platform/test/vts-testcase/nbu" />
+  <remove-project name="platform/test/vts-testcase/performance" />
+  <remove-project name="platform/test/vts-testcase/security" />
+  <remove-project name="platform/test/vts-testcase/vndk" />
+  <remove-project name="platform/test/catbox" />
+  <remove-project name="platform/tools/test/connectivity" />
+  <remove-project name="platform/tools/test/graphicsbenchmark" />
+  <remove-project name="platform/tools/test/mobly_snippets" />
+  <remove-project name="platform/tools/test/openhst" />
+
   <!-- RisingOS thirteen via mirror XTI -->
   <project path="android" name="android" remote="xti" clone-depth="1" />
   <project path="build/soong" name="android_build_soong" remote="xti" clone-depth="1">
