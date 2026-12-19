@@ -16,7 +16,7 @@ mkdir -p "$WORKDIR" "$ARTIFACTS"
 cd "$WORKDIR"
 
 # Libera disco extra do runner (toolcaches que nao usamos)
-sudo rm -rf /opt/hostedtoolcache /usr/local/share/powershell /usr/share/swift /usr/local/.ghcup /opt/az 2>/dev/null || true
+sudo rm -rf /opt/hostedtoolcache /usr/local/share/powershell /usr/share/swift /usr/local/.ghcup /opt/az /opt/google/chrome /opt/microsoft /usr/lib/jvm /usr/share/gradle /usr/local/julia* /usr/share/miniconda /home/runner/.rustup /home/runner/.cargo /usr/local/lib/node_modules 2>/dev/null || true
 echo "== disco/memoria antes =="
 df -h . || true
 free -h || true
@@ -26,7 +26,8 @@ free -h || true
 # mips/darwin/notdefault fora como nos builds GSI da epoca.
 if [ ! -d .repo ]; then
   repo init -u "$MANIFEST_URL" -b "$MANIFEST_BRANCH" --git-lfs --depth=1 \
-    -g default,-mips,-darwin,-notdefault,-qcom,-pixel-extra
+    --no-use-superproject --partial-clone --clone-filter=blob:none \
+    -g default,-mips,-darwin,-notdefault,-qcom,-pixel-extra,-cts,-vts
 fi
 
 mkdir -p .repo/local_manifests
@@ -44,6 +45,10 @@ sync_tree || { echo "sync falhou, tentando de novo em 30s"; sleep 30; sync_tree;
 echo "== disco depois do sync =="
 df -h . || true
 du -sh .repo 2>/dev/null || true
+
+# Clang padrao da source e r450784d (soong cc/config); outras versoes pesam GBs
+find prebuilts/clang/host/linux-x86 -maxdepth 1 -type d -name 'clang-r*' ! -name 'clang-r450784d' -exec rm -rf {} + 2>/dev/null || true
+df -h . || true
 
 # Libera o historico git do .repo antes de compilar (so no CI: depois disso
 # nao da pra re-sincronizar sem baixar tudo de novo).
