@@ -189,6 +189,13 @@
        pixel-framework. Os PRODUCT_PACKAGES correspondentes sao removidos
        via sed no build.sh (vendor/lineage/config/{common,rising}.mk). -->
 
+  <!-- kernel/configs define kernel-config-soong-rules (dep do
+       vintf-compatibility-matrix-soong-rules). No manifesto base ele esta
+       groups="vts,pdk" e o repo init exclui -vts, entao nao sincronizava.
+       Re-adicionado sem o grupo vts. -->
+  <remove-project name="LineageOS/android_kernel_configs" />
+  <project path="kernel/configs" name="android_kernel_configs" remote="lineage-cp" revision="lineage-20.0" groups="pdk" clone-depth="1" />
+
   <!-- Eureka exynos7885 Android 13 (eureka_deps.xml oficial, branch
        Exynos7885-thirteen de Roynas-Android-Playground/local_manifests) -->
   <project path="device/samsung" name="android_device_samsung_exynos7885" remote="eureka" clone-depth="1" />
