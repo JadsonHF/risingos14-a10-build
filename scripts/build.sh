@@ -7,7 +7,7 @@ set -euo pipefail
 KIT_DIR="${KIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 WORKDIR="${WORKDIR:-$HOME/risingos14}"
 VARIANT="${VARIANT:-userdebug}"
-JOBS="${JOBS:-4}"
+JOBS="${JOBS:-2}"
 ARTIFACTS="${ARTIFACTS:-$KIT_DIR/artifacts}"
 MANIFEST_URL="https://github.com/RisingOS-XTI/android"
 MANIFEST_BRANCH="thirteen"
