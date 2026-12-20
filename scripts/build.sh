@@ -103,6 +103,8 @@ echo "kernel Eureka R15_rom + exynos7885-a10_defconfig presentes"
 
 # --- ccache ----------------------------------------------------------------
 export USE_CCACHE=0
+export CCACHE_DISABLE=1
+sudo rm -f /usr/bin/ccache 2>/dev/null || true
 export CCACHE_EXEC="${CCACHE_EXEC:-/usr/bin/ccache}"
 export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
 if command -v ccache >/dev/null 2>&1; then
