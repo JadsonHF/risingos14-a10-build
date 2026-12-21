@@ -8,6 +8,11 @@ KIT_DIR="${KIT_DIR:-$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)}"
 WORKDIR="${WORKDIR:-$HOME/risingos14}"
 VARIANT="${VARIANT:-userdebug}"
 JOBS="${JOBS:-2}"
+# O workflow (.github/workflows/build.yml) exporta JOBS=4, que sobrescrevia
+# o default acima: a run #24 compilou em -j4, nao -j2, e morreu no mesmo
+# aapt2 da #23. Forcar o paralelismo do build aqui (sync continua no JOBS
+# do workflow, que e rapido e nao estoura RAM).
+BUILD_JOBS=2
 ARTIFACTS="${ARTIFACTS:-$KIT_DIR/artifacts}"
 MANIFEST_URL="https://github.com/RisingOS-XTI/android"
 MANIFEST_BRANCH="thirteen"
@@ -104,7 +109,6 @@ echo "kernel Eureka R15_rom + exynos7885-a10_defconfig presentes"
 # --- ccache ----------------------------------------------------------------
 export USE_CCACHE=0
 export CCACHE_DISABLE=1
-sudo rm -f /usr/bin/ccache 2>/dev/null || true
 export CCACHE_EXEC="${CCACHE_EXEC:-/usr/bin/ccache}"
 export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
 if command -v ccache >/dev/null 2>&1; then
@@ -192,7 +196,8 @@ else
   echo "out/ fica no disco raiz (/mnt sem espaco confirmado)"
 fi
 lunch "rising_a10-${VARIANT}"
-mka bacon -j"$JOBS"
+echo "mka bacon -j$BUILD_JOBS (JOBS do workflow=$JOBS vale so pro sync)"
+mka bacon -j"$BUILD_JOBS"
 set -u
 
 # --- coleta ----------------------------------------------------------------
