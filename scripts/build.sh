@@ -158,10 +158,37 @@ echo "kernel Eureka R15_rom + exynos7885-a10_defconfig presentes"
 export USE_CCACHE=0
 export CCACHE_DISABLE=1
 export CCACHE_EXEC="${CCACHE_EXEC:-/usr/bin/ccache}"
+# Run #27 (2026-12-25): morreu no primeiro compile com
+# "ccache: error: Failed to create directory /home/runner/.ccache/tmp:
+# Not a directory". Dois fatos: (1) USE_CCACHE=0/CCACHE_DISABLE=1 NAO
+# tiram o prefixo /usr/bin/ccache do comando gerado (vendor/lineage
+# forca o wrapper no Soong) e o ccache ainda inicializa o diretorio
+# antes de honrar o DISABLE; (2) $HOME/.ccache existia como ARQUIVO
+# (workflow exporta CCACHE_DIR=/home/runner/.ccache e algo criou um
+# arquivo nesse caminho). Desligar "de verdade" no Soong nao e
+# confiavel aqui, entao a correcao robusta e garantir CCACHE_DIR
+# como diretorio valido e gravavel: se for arquivo/symlink quebrado,
+# remove; mkdir -p; e se mesmo assim nao for diretorio, cai pra uma
+# pasta nova dentro do WORKDIR (que nos criamos e controlamos).
 export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
-# ccache DESATIVADO (USE_CCACHE=0/CCACHE_DISABLE=1), mas o binario
-# TEM que continuar existindo: apagar /usr/bin/ccache quebrou uma run
-# em 0% (build chama o caminho absoluto). So confere, nao remove.
+if [ -e "$CCACHE_DIR" ] && [ ! -d "$CCACHE_DIR" ]; then
+  echo "CCACHE_DIR=$CCACHE_DIR existe e nao e diretorio; removendo"
+  rm -rf "$CCACHE_DIR"
+fi
+mkdir -p "$CCACHE_DIR" 2>/dev/null || true
+if [ ! -d "$CCACHE_DIR" ] || [ ! -w "$CCACHE_DIR" ]; then
+  echo "CCACHE_DIR=$CCACHE_DIR invalido; usando $WORKDIR/.ccache"
+  export CCACHE_DIR="$WORKDIR/.ccache"
+  rm -rf "$CCACHE_DIR"
+  mkdir -p "$CCACHE_DIR"
+fi
+mkdir -p "$CCACHE_DIR/tmp"
+# Fail-fast: provar agora que o ccache inicializa, nao no primeiro
+# compile depois de sync+lunch+analise do Soong.
+test -d "$CCACHE_DIR/tmp"
+echo "CCACHE_DIR=$CCACHE_DIR (diretorio valido, tmp ok; ccache desativado)"
+# O binario TEM que continuar existindo: apagar /usr/bin/ccache
+# quebrou uma run em 0% (build chama o caminho absoluto). So confere.
 if [ -x /usr/bin/ccache ]; then
   echo "ccache presente em /usr/bin/ccache (desativado, nao removido)"
 else
@@ -258,5 +285,5 @@ OUT="out/target/product/a10"
 ls -lh "$OUT"/*.zip
 cp "$OUT"/*.zip "$ARTIFACTS/"
 ( cd "$ARTIFACTS" && md5sum ./*.zip > md5sums.txt && cat md5sums.txt )
-command -v ccache >/dev/null 2>&1 && ccache -s || true
+command -v ccache >/dev/null 2>&1 && CCACHE_DISABLE= ccache -s || true
 echo "BUILD OK: zip em $ARTIFACTS"

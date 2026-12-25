@@ -254,3 +254,22 @@ Incertezas que continuam: shutdown do runner pode repetir sem relacao
 com disco; changelog/versao via `git log` de outros projetos pode
 falhar sem os objetos podados; 23G + poda estimada (~20G) pode ainda
 ser pouco pro `out/` completo; nada disso prova que compila ou boota.
+
+## Auditoria run #27 (2026-12-25)
+
+Sync retry funcionou (tentativa 1 caiu em erro de rede, tentativa 2
+passou) e a poda pos-lunch funcionou (`rev-parse do kernel OK apos
+poda`). A run morreu no primeiro compile:
+`ccache: error: Failed to create directory /home/runner/.ccache/tmp:
+Not a directory`. Causa: `USE_CCACHE=0`/`CCACHE_DISABLE=1` nao tiram
+o prefixo `/usr/bin/ccache` do comando gerado pelo Soong (o
+vendor/lineage forca o wrapper) e o ccache inicializa o diretorio
+antes de honrar o DISABLE; e `$HOME/.ccache` existia como arquivo,
+nao diretorio. Correcao em `scripts/build.sh` (sem push, sem run,
+aguardando aprovacao): garantir `CCACHE_DIR` como diretorio valido
+antes do build — remove se for arquivo, `mkdir -p` incluindo `tmp/`,
+fallback pra `$WORKDIR/.ccache` se nao for gravavel, fail-fast
+`test -d "$CCACHE_DIR/tmp"`. Sync retry e poda intactos. Incerteza:
+o que criou o arquivo `~/.ccache` nao foi identificado (workflow so
+exporta a variavel; nao ha actions/cache no workflow atual), mas a
+correcao nao depende disso. Nada prova que compila ou boota.
