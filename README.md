@@ -215,3 +215,42 @@ powerstats). Os sed que tiravam os PRODUCT_PACKAGES Google/Pixel e o
 inherit do VncFlinger sairam do build.sh. Repos somam ~167 MB, impacto
 de disco desprezivel. Cortes pesados de prebuilts (emulator/ndk/jdk/
 gcc/qemu/vndk antigos) e a correcao csuite/cts/vts continuam.
+
+## Auditoria run #26 (2026-12-25, log de 2026-12-21)
+
+Run #26 (commit ec55e77): sync falhou com HTTP 429 no checkout de
+`prebuilts/maven_repo/android` (fetch promisor do partial-clone, sync
+-j4); a retentativa apos 30s passou. Disco pos-sync: so 23G livres de
+146G (`.repo` = 26G). Build morreu no bootstrap do Soong: travado
+~6 min em `test android/soong/apex`, runner recebeu shutdown signal,
+exit 143, sem zip/log artifact. Causa do shutdown nao provada (host
+matou o runner; disco apertado e RAM sao suspeitos, nao fato).
+
+Por que 23G e nao os 67G de 2026-12-19: (a) cts/vts/test e os
+prebuilts pesados (emulator/ndk/jdk/gcc/qemu/vndk/mlts) foram
+restaurados em 2026-12-19 apos quebrarem a analise do Soong quando
+removidos (csuite_test, vndk v28/v29, libwinpthread, sdk/tools);
+(b) a poda do `.repo` foi desligada porque apagar tudo quebrava o
+rev-parse do kernel. Apps restaurados somam so ~167 MB, nao sao eles.
+
+Correcoes preparadas em `scripts/build.sh` (sem push, sem run,
+aguardando aprovacao do Jadson; workflow e manifesto intactos, nao
+precisa colar YAML novo):
+
+1. Sync resiliente a 429: `SYNC_JOBS=2` forcado no script (o
+   `JOBS=4` do workflow e ignorado), ate 5 tentativas com backoff
+   60/120/240/480s, ultimas em -j1, `--fail-fast` pra retentar logo.
+2. Poda pos-lunch de `.repo/project-objects` (o grosso dos 26G),
+   preservando os objetos do kernel Eureka, o esqueleto
+   `.repo/projects` e manifests; fail-fast com
+   `git -C kernel/samsung/exynos7885 rev-parse --verify HEAD^{commit}`
+   logo apos podar. Diagnostico `du` pos-sync no log pra proxima
+   auditoria nao chutar.
+3. `BUILD_JOBS=2` forcado confirmado no log da #26 (`mka bacon -j2`);
+   ccache desativado (`USE_CCACHE=0`, `CCACHE_DISABLE=1`) com o
+   binario `/usr/bin/ccache` presente e conferido, nunca removido.
+
+Incertezas que continuam: shutdown do runner pode repetir sem relacao
+com disco; changelog/versao via `git log` de outros projetos pode
+falhar sem os objetos podados; 23G + poda estimada (~20G) pode ainda
+ser pouco pro `out/` completo; nada disso prova que compila ou boota.

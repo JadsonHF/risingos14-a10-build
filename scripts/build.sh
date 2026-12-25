@@ -45,15 +45,44 @@ cp "$KIT_DIR/local_manifests/risingos14-a10.xml" .repo/local_manifests/
 # --- sync ------------------------------------------------------------------
 # Shallow + current-branch pra caber no runner. Uma retentativa simples,
 # sync de ROM velha costuma falhar em projeto solto.
+# Run #26 (2026-12-21): HTTP 429 do GitHub no checkout de
+# prebuilts/maven_repo/android (fetch promisor do partial-clone) com
+# sync -j4; a retentativa unica apos 30s passou, mas 429 e rate limit:
+# paralelismo menor + backoff crescente e mais seguro que insistir
+# rapido. SYNC_JOBS forcado aqui (workflow exporta JOBS=4, vale so
+# como registro; nao precisa colar workflow novo no GitHub).
+# --fail-fast: sem ele a #26 gastou ~5 min entre o 429 e o sync
+# declarar falha; com ele a retentativa comeca logo.
+SYNC_JOBS=2
 sync_tree() {
   repo sync -q -c --no-clone-bundle --optimized-fetch --prune --force-sync \
-    --no-tags -j"$JOBS"
+    --no-tags --fail-fast -j"$1"
 }
-sync_tree || { echo "sync falhou, tentando de novo em 30s"; sleep 30; sync_tree; }
+sync_ok=0
+for attempt in 1 2 3 4 5; do
+  if [ "$attempt" -le 3 ]; then jobs="$SYNC_JOBS"; else jobs=1; fi
+  echo "sync tentativa $attempt/5 (-j$jobs)"
+  if sync_tree "$jobs"; then sync_ok=1; break; fi
+  case "$attempt" in
+    1) wait_s=60 ;; 2) wait_s=120 ;; 3) wait_s=240 ;; 4) wait_s=480 ;;
+    *) wait_s=0 ;;
+  esac
+  if [ "$wait_s" -gt 0 ]; then
+    echo "sync falhou (429?), aguardando ${wait_s}s antes de retentar"
+    sleep "$wait_s"
+  fi
+done
+[ "$sync_ok" = "1" ] || { echo "ERRO: sync falhou apos 5 tentativas" >&2; exit 1; }
 
 echo "== disco depois do sync =="
 df -h . || true
-du -sh .repo 2>/dev/null || true
+du -sh .repo .repo/projects .repo/project-objects 2>/dev/null || true
+# Diagnostico pra proxima auditoria nao chutar onde o disco foi:
+# run #26 tinha so 23G livres pos-sync (antes da restauracao de
+# cts/vts/prebuilts pesados em 2026-12-19 eram 67G).
+du -sh prebuilts cts test external frameworks packages vendor kernel \
+  2>/dev/null | sort -rh || true
+du -sh prebuilts/* 2>/dev/null | sort -rh | head -15 || true
 
 # Fase 2: apaga peso pos-sync que o bacon nao usa
 # prebuilts/sdk/tools e abi-dumps sao usados na analise do Soong, manter
@@ -63,12 +92,31 @@ df -h . || true
 find prebuilts/clang/host/linux-x86 -maxdepth 1 -type d -name 'clang-r*' ! -name 'clang-r450784d' -exec rm -rf {} + 2>/dev/null || true
 df -h . || true
 
-# Libera o historico git do .repo antes de compilar (so no CI: depois disso
-# nao da pra re-sincronizar sem baixar tudo de novo).
-if [ "${PRUNE_REPO:-0}" = "1" ]; then
-  # .repo mantido: kernel build usa repo rev-parse
+# Poda do .repo (definida aqui, executada so depois do lunch, antes do
+# mka: envsetup/roomservice ainda podem querer sync). Apagar o .repo
+# inteiro ja quebrou o build do kernel (rev-parse --verify
+# HEAD^{commit} no Eureka-Kernel, run de 2026-12-19). O grosso dos
+# 26G do .repo da run #26 fica em .repo/project-objects (objetos git);
+# a working tree ja esta checkoutada e o build nao le objeto git de
+# projeto comum. Preserva: project-objects do kernel Eureka (rev-parse
+# precisa do commit), todo o esqueleto .repo/projects (HEAD/refs
+# pequenos) e .repo/manifests*. Incerteza assumida: geracao de
+# changelog/versao que faca git log em outros projetos pode falhar ou
+# sair vazia sem os objetos; se isso virar erro fatal, o log mostra.
+prune_repo_objects() {
+  [ "${PRUNE_REPO:-0}" = "1" ] || return 0
+  echo "== podando .repo/project-objects (kernel preservado) =="
+  du -sh .repo .repo/project-objects 2>/dev/null || true
+  find .repo/project-objects -name '*.git' -type d \
+    ! -iname '*Eureka-Kernel*' -prune -exec rm -rf {} + 2>/dev/null || true
+  du -sh .repo 2>/dev/null || true
   df -h . || true
-fi
+  # Fail-fast: se a poda quebrou o rev-parse do kernel, melhor saber
+  # agora que na compilacao do kernel horas depois.
+  git -C kernel/samsung/exynos7885 rev-parse --verify 'HEAD^{commit}' \
+    || { echo "ERRO: rev-parse do kernel quebrou apos poda do .repo" >&2; exit 1; }
+  echo "rev-parse do kernel OK apos poda"
+}
 
 # --- patches de compatibilidade --------------------------------------------
 # Produto manual: o gerador da Eureka procura vendor/rising/config/rising.mk,
@@ -111,9 +159,13 @@ export USE_CCACHE=0
 export CCACHE_DISABLE=1
 export CCACHE_EXEC="${CCACHE_EXEC:-/usr/bin/ccache}"
 export CCACHE_DIR="${CCACHE_DIR:-$HOME/.ccache}"
-if command -v ccache >/dev/null 2>&1; then
-  ccache -M 2G || true
-  ccache -z || true
+# ccache DESATIVADO (USE_CCACHE=0/CCACHE_DISABLE=1), mas o binario
+# TEM que continuar existindo: apagar /usr/bin/ccache quebrou uma run
+# em 0% (build chama o caminho absoluto). So confere, nao remove.
+if [ -x /usr/bin/ccache ]; then
+  echo "ccache presente em /usr/bin/ccache (desativado, nao removido)"
+else
+  echo "AVISO: /usr/bin/ccache ausente; build pode falhar chamando o caminho" >&2
 fi
 
 # Vanilla, sem GMS (reforcado aqui alem do produto).
@@ -196,7 +248,8 @@ else
   echo "out/ fica no disco raiz (/mnt sem espaco confirmado)"
 fi
 lunch "rising_a10-${VARIANT}"
-echo "mka bacon -j$BUILD_JOBS (JOBS do workflow=$JOBS vale so pro sync)"
+prune_repo_objects
+echo "mka bacon -j$BUILD_JOBS (sync foi -j$SYNC_JOBS; JOBS do workflow=$JOBS ignorado)"
 mka bacon -j"$BUILD_JOBS"
 set -u
 
