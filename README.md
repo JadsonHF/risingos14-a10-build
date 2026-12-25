@@ -273,3 +273,57 @@ fallback pra `$WORKDIR/.ccache` se nao for gravavel, fail-fast
 o que criou o arquivo `~/.ccache` nao foi identificado (workflow so
 exporta a variavel; nao ha actions/cache no workflow atual), mas a
 correcao nao depende disso. Nada prova que compila ou boota.
+
+## Auditoria run #28 (2026-12-25)
+
+Progresso real: sync de primeira, ccache ok, poda liberou
+`.repo` 26G -> 1.3G (47G livres), analise do Soong passou e a
+compilacao passou de 0%. Morreu em 1% (2284/142525) na regra
+`build-manifest.xml`: ela roda `repo manifest -o - -r`, que faz
+`rev-parse HEAD^{commit}` em TODOS os projetos do manifesto; sem os
+`project-objects` podados, `fatal: not a git repository` em
+`android_development`. A incerteza da auditoria #26 (changelog/
+versao via git em outros projetos) se confirmou, so que fatal e
+cedo. Manter so HEAD/refs nao basta: `HEAD^{commit}` exige o objeto
+commit presente (testado localmente).
+
+Correcao em `scripts/build.sh` (sem push, sem run, aguardando
+aprovacao), combinando (a)+(b) e mantendo o ganho de disco:
+
+1. (a) Antes da poda, gerar `build-manifest.xml` com o comando
+   exato da regra no caminho intermediates
+   (`out/target/product/a10/obj/ETC/build-manifest_intermediates/`);
+   se o ninja considerar a saida atualizada, nem reroda a regra.
+   Fail-fast se a geracao falhar ou sair vazia, ainda antes de podar.
+2. (b) Podar so packs/objetos soltos de `.repo/project-objects`
+   (kernel Eureka intacto), preservando o esqueleto
+   (HEAD/config/refs/packed-refs) e reinserindo como objeto solto o
+   commit do HEAD de cada projeto (centenas de bytes/projeto), via
+   python embutido com `GIT_NO_LAZY_FETCH=1` (nada de fetch promisor
+   disparar 429). Assim `HEAD^{commit}` e o proprio
+   `repo manifest -r` funcionam mesmo se a regra rerodar.
+3. Fail-fast pos-poda: `HEAD^{commit}` de todos os projetos,
+   rev-parse do kernel e `repo manifest -r` completo (consumidor
+   exato da #28), antes do `mka`.
+
+Opcao (c) descartada: apagar prebuilts grandes pos-sync
+(remoteexecution-client 9.1G, rust 6.5G, abi-dumps 6.5G,
+gradle-plugin 3.9G) nao tem evidencia de seguranca — cortes de
+prebuilts ja quebraram a analise do Soong repetidamente
+(csuite_test, vndk v28/v29, sdk/tools, abi-dumps restaurados em
+2026-12-19) e rust e toolchain de modulos Rust do Android 13. Nao
+precisa: (a)+(b) mantem os ~24.7G liberados pela poda.
+
+Validacao: `bash -n` OK; logica testada em estrutura falsa estilo
+repo (project-objects bare + `.repo/projects` com objects symlink,
+HEAD detached e em branch, kernel Eureka): manifest pre-gerado,
+packs podados so fora do kernel, `HEAD^{commit}` resolve em todos,
+`repo manifest -r` pos-poda OK. Shellcheck nao instalado aqui.
+
+Incertezas que continuam: `git log`/changelog de projetos podados
+sai vazio ou falha tolerada (na #28 "Generating changelogs" passou
+apos a poda, conteudo nao verificado); outro consumidor de
+historico completo pode aparecer mais adiante (releasetools/OTA);
+47G livres pode ainda ser pouco pro `out/` completo; a coleta de
+HEADs roda ~3 chamadas git por projeto (~1200 projetos), deve
+levar dezenas de segundos. Nada prova que compila ou boota.

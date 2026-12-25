@@ -96,19 +96,138 @@ df -h . || true
 # mka: envsetup/roomservice ainda podem querer sync). Apagar o .repo
 # inteiro ja quebrou o build do kernel (rev-parse --verify
 # HEAD^{commit} no Eureka-Kernel, run de 2026-12-19). O grosso dos
-# 26G do .repo da run #26 fica em .repo/project-objects (objetos git);
-# a working tree ja esta checkoutada e o build nao le objeto git de
-# projeto comum. Preserva: project-objects do kernel Eureka (rev-parse
-# precisa do commit), todo o esqueleto .repo/projects (HEAD/refs
-# pequenos) e .repo/manifests*. Incerteza assumida: geracao de
-# changelog/versao que faca git log em outros projetos pode falhar ou
-# sair vazia sem os objetos; se isso virar erro fatal, o log mostra.
+# 26G do .repo fica em .repo/project-objects (packs); a working tree
+# ja esta checkoutada.
+#
+# Run #28 (2026-12-25): a poda antiga (rm -rf dos project-objects,
+# preservando so o kernel) liberou 26G -> 1.3G (47G livres), a
+# compilacao passou de 0%, mas morreu em 1% (2284/142525) na regra
+# build-manifest.xml: ela roda `repo manifest -o - -r`, que faz
+# rev-parse HEAD^{commit} em TODOS os projetos do manifesto, e sem
+# os objetos isso e "fatal: not a git repository" (android_development).
+# Era a incerteza registrada na auditoria #26, confirmada.
+# Manter so HEAD/refs nao basta: HEAD^{commit} exige o objeto commit
+# presente (testado localmente: rev-parse HEAD passa sem objeto,
+# HEAD^{commit} nao).
+#
+# Correcao (a)+(b), mantendo o ganho de disco:
+# (a) gerar o build-manifest.xml ANTES da poda, com o comando exato
+#     da regra, no caminho intermediates que o ninja espera; se o
+#     ninja considerar a saida atualizada, nem reroda a regra.
+# (b) podar so os packs/objetos soltos de project-objects (kernel
+#     Eureka intacto), preservando o esqueleto (HEAD/config/refs/
+#     packed-refs) e reinserindo como objeto solto o commit do HEAD
+#     de cada projeto (centenas de bytes por projeto): assim
+#     rev-parse HEAD^{commit} e o proprio `repo manifest -r`
+#     continuam funcionando mesmo se a regra rerodar.
+# Fail-fast pos-poda: rev-parse do kernel + `repo manifest -r`
+# completo (o consumidor exato que quebrou na #28).
+# Incerteza que continua: git log/changelog de outros projetos sai
+# vazio ou falha tolerada sem historico (na #28 "Generating
+# changelogs" passou apos a poda); algum consumidor futuro de
+# historico completo pode aparecer mais adiante no build.
+# Opcao (c) descartada: apagar prebuilts grandes pos-sync
+# (remoteexecution-client/rust/abi-dumps/gradle-plugin) ja quebrou
+# a analise do Soong repetidamente quando cortados (csuite_test,
+# vndk, sdk/tools, abi-dumps); sem evidencia de seguranca, nao mexer.
 prune_repo_objects() {
   [ "${PRUNE_REPO:-0}" = "1" ] || return 0
-  echo "== podando .repo/project-objects (kernel preservado) =="
+  # (a) build-manifest antes da poda, comando identico ao da regra.
+  local manifest_out="out/target/product/a10/obj/ETC/build-manifest_intermediates/build-manifest.xml"
+  mkdir -p "$(dirname "$manifest_out")"
+  echo "== gerando build-manifest.xml antes da poda =="
+  GIT_NO_LAZY_FETCH=1 python3 .repo/repo/repo manifest -o - -r \
+    | grep -Ev "proprietary_" > "$manifest_out" \
+    || { echo "ERRO: repo manifest -r falhou ANTES da poda" >&2; exit 1; }
+  [ -s "$manifest_out" ] && grep -q '<manifest' "$manifest_out" \
+    || { echo "ERRO: build-manifest.xml gerado vazio/invalido" >&2; exit 1; }
+  echo "build-manifest.xml pre-gerado: $(wc -c < "$manifest_out") bytes"
+  echo "== podando packs de .repo/project-objects (kernel e HEADs preservados) =="
   du -sh .repo .repo/project-objects 2>/dev/null || true
-  find .repo/project-objects -name '*.git' -type d \
-    ! -iname '*Eureka-Kernel*' -prune -exec rm -rf {} + 2>/dev/null || true
+  python3 - <<'PYEOF'
+import os, pathlib, shutil, subprocess, sys, zlib
+
+env = dict(os.environ, GIT_NO_LAZY_FETCH="1")
+
+def git(gitdir, *args):
+    return subprocess.run(
+        ["git", "--git-dir=%s" % gitdir, *args],
+        capture_output=True, env=env)
+
+# Coleta (objects_real, sha) -> bytes crus do commit do HEAD de cada
+# projeto, via .repo/projects (work_git que o repo manifest consulta;
+# objects e symlink pra dentro de project-objects).
+records = {}
+gitdirs = []
+for dirpath, dirnames, _ in os.walk(".repo/projects"):
+    if dirpath.endswith(".git"):
+        gitdirs.append(pathlib.Path(dirpath))
+        dirnames[:] = []
+sem_head = []
+for gd in gitdirs:
+    r = git(gd, "rev-parse", "HEAD")
+    if r.returncode != 0:
+        sem_head.append(str(gd))
+        continue
+    sha = r.stdout.decode().strip()
+    c = git(gd, "cat-file", "commit", sha)
+    if c.returncode != 0:
+        print("ERRO: cat-file commit %s em %s falhou" % (sha, gd),
+              file=sys.stderr)
+        sys.exit(1)
+    objects = os.path.realpath(gd / "objects")
+    records[(objects, sha)] = c.stdout
+print("projetos com HEAD coletado: %d (sem HEAD: %d)"
+      % (len(gitdirs) - len(sem_head), len(sem_head)))
+if sem_head:
+    print("sem HEAD (ignorados): %s" % ", ".join(sem_head[:10]))
+
+# Poda packs e objetos soltos de project-objects, exceto o kernel.
+# Esqueleto (HEAD/config/refs/packed-refs/objects/info) fica.
+podados = 0
+for dirpath, dirnames, _ in os.walk(".repo/project-objects"):
+    if not dirpath.endswith(".git"):
+        continue
+    dirnames[:] = []
+    if "eureka-kernel" in dirpath.lower():
+        continue
+    objects = pathlib.Path(dirpath) / "objects"
+    if not objects.is_dir():
+        continue
+    podados += 1
+    for sub in objects.iterdir():
+        if sub.name == "pack" and sub.is_dir():
+            for f in sub.iterdir():
+                if f.is_file():
+                    f.unlink()
+        elif len(sub.name) == 2 and sub.is_dir():
+            shutil.rmtree(sub, ignore_errors=True)
+print("project-objects podados: %d (kernel preservado)" % podados)
+
+# Reinsere o commit do HEAD como objeto solto (o kernel ja tem tudo).
+for (objects, sha), raw in records.items():
+    if "eureka-kernel" in objects.lower():
+        continue
+    dest = pathlib.Path(objects) / sha[:2] / sha[2:]
+    if dest.exists():
+        continue
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    dest.write_bytes(zlib.compress(b"commit %d\0" % len(raw) + raw))
+    dest.chmod(0o444)
+
+# Fail-fast: HEAD^{commit} de todos os projetos tem que resolver.
+falhas = []
+for gd in gitdirs:
+    r = git(gd, "rev-parse", "--verify", "--quiet",
+            "--end-of-options", "HEAD^{commit}")
+    if r.returncode != 0 and str(gd) not in sem_head:
+        falhas.append(str(gd))
+if falhas:
+    print("ERRO: HEAD^{commit} nao resolve apos poda em: %s"
+          % ", ".join(falhas[:10]), file=sys.stderr)
+    sys.exit(1)
+print("HEAD^{commit} OK em todos os projetos apos poda")
+PYEOF
   du -sh .repo 2>/dev/null || true
   df -h . || true
   # Fail-fast: se a poda quebrou o rev-parse do kernel, melhor saber
@@ -116,6 +235,10 @@ prune_repo_objects() {
   git -C kernel/samsung/exynos7885 rev-parse --verify 'HEAD^{commit}' \
     || { echo "ERRO: rev-parse do kernel quebrou apos poda do .repo" >&2; exit 1; }
   echo "rev-parse do kernel OK apos poda"
+  # Fail-fast no consumidor exato da #28: repo manifest -r pos-poda.
+  GIT_NO_LAZY_FETCH=1 python3 .repo/repo/repo manifest -o - -r > /dev/null \
+    || { echo "ERRO: repo manifest -r quebrou apos poda do .repo" >&2; exit 1; }
+  echo "repo manifest -r OK apos poda"
 }
 
 # --- patches de compatibilidade --------------------------------------------
