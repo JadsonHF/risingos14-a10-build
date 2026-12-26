@@ -25,7 +25,7 @@ jobs:
       ARTIFACTS: /home/runner/artifacts
       PRUNE_REPO: "1"
       CCACHE_DIR: /home/runner/.ccache
-      CCACHE_SIZE: 2G
+      CCACHE_MAXSIZE: 9G
       JOBS: "4"
     steps:
       - name: Checkout do kit
@@ -68,6 +68,18 @@ jobs:
           git config --global user.email "jadson@localhost"
 
 
+      # Run #31: compilacao nao cabe nas 6h do job (70% em 4h17, ritmo
+      # caindo). ccache persistido entre runs: a 1a banca os objetos, a
+      # 2a reaproveita. Restore/save separados porque actions/cache
+      # combinado so salva em job com sucesso; aqui o save e always().
+      - name: Restaurar ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-a10-${{ github.run_id }}
+          restore-keys: |
+            ccache-a10-
+
       - name: Sync + build
         env:
           KIT_DIR: ${{ github.workspace }}
@@ -75,6 +87,13 @@ jobs:
         run: |
           set -o pipefail
           bash scripts/build.sh 2>&1 | tee "$HOME/build.log"
+
+      - name: Salvar ccache (sempre, mesmo se o build falhar)
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /home/runner/.ccache
+          key: ccache-a10-${{ github.run_id }}
 
       - name: Subir zip
         if: success()
