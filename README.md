@@ -436,3 +436,48 @@ pode aparecer depois dos 52% (kernel, imagens, OTA, tamanho do
 system); nada prova compilar nem bootar. Push seria so
 `scripts/build.sh` + `README.md`, aguardando aprovacao do Jadson;
 RUN e dele, sem correcao depois do RUN.
+
+## Auditoria run #31 (2026-12-26): 70%, morte calada e o teto de 6h
+
+Run #31 com o pacote da #30 (dedup genfs + -j3 + swap extra): sync de
+primeira, poda ok (46G livres, 42G apos swap), sepolicy passou,
+compilacao chegou a 70% (100076/142525) e morreu em
+`libwilhelm IAutomaticGainControl.o` sem erro do compilador e sem
+"Killed" no log: assinatura de OOM kill do clang, como -j4 a 38% nas
+#23/#24. Swap total era 10 GiB no log apos o extra do script, RAM 15Gi,
+aviso do proprio
+build: minimo ~16GB.
+
+Contas de tempo (UTC do runner): mka comecou 11:49, 40% as 13:54
+(2h05), morte 16:06 (4h17 de compilacao). Ritmo caindo de 19%/h pra
+13,6%/h; os 30% restantes levariam >=2h12 no ritmo final (link, dex,
+imagens e OTA tendem a ser mais lentos por %), compilacao >=6h29 e
+job >=6h50 com sync/setup. Ou seja: mesmo sem OOM, -j3 morria no teto
+de 6h do job (timeout 360). E -j3 nao rendeu mais que o -j2 da #29
+(52% em 3h14, ~16%/h): paralelismo nao e o gargalo que resolve.
+
+Correcao empacotada (script + workflow do kit, sem push):
+1. ccache LIGADO (`USE_CCACHE=1`, sem `CCACHE_DISABLE`, teto 9G com
+   compressao; limite de cache do GitHub e 10 GB/repo) e persistido
+   entre runs via `actions/cache/restore` + `actions/cache/save` com
+   `if: always()` no workflow (o combinado so salva em sucesso; run
+   que falha precisa bancar o cache). Chave por run_id com
+   restore-keys por prefixo: cada run salva novo, restaura o ultimo.
+   A 1a run com ccache compila e banca; a 2a reaproveita os objetos e
+   so compila o resto, cabendo nas 6h. O workflow o Jadson cola
+   manualmente (conector nao escreve `.github/workflows`); arquivo
+   pronto em `~/workspace/build-ccache.yml`.
+2. `BUILD_JOBS` 3 -> 2: mesmo ritmo observado, menos pico de RAM.
+3. Swap extra do script 4 -> 8 GB (total extra 12 GB, swap ~14 GiB),
+   guard de disco <20 GB. Risco: thrashing deixa lento.
+4. Watchdog no mka: `timeout 18900` (5h15). Se nao fechar, falha
+   controlada antes do teto de 6h, dando tempo de salvar ccache e
+   subir log; timeout do job cancela tudo e pode perder o cache.
+
+Validacao: `bash -n` OK, YAML parse OK. Incertezas: ccache de 70% da
+ROM pode passar de 9G comprimido e sofrer eviction LRU (hit parcial
+na 2a run); overhead do ccache frio na 1a run; hit nao elimina
+preprocessamento/lookup de 100k acoes; OOM pode voltar mesmo em -j2
+na fase de link/dex; nada prova compilar nem bootar. Push seria
+`scripts/build.sh` + `README.md` pelo conector e o workflow colado
+pelo Jadson; RUN e dele, sem correcao depois do RUN.

@@ -21,7 +21,22 @@ JOBS="${JOBS:-2}"
 # Risco honesto: pode voltar a morte calada por RAM. Mitigacao no mesmo
 # pacote: swap extra de 4 GB criado no script apos a poda (workflow 4 GB
 # + script 4 GB = 8 GB extras, sem precisar colar workflow novo).
-BUILD_JOBS=3
+# Run #31 (2026-12-26): -j3 chegou a 70% (100076/142525) e morreu calado
+# em libwilhelm IAutomaticGainControl.o, sem erro do compilador e sem
+# "Killed" no log (assinatura de OOM kill do clang, como -j4 a 38%).
+# Tempos (UTC do runner): mka 11:49, 40% as 13:54 (2h05), morte 16:06
+# (4h17 de compilacao). Ritmo caindo: 19%/h -> 13,6%/h; os 30% restantes
+# levariam >=2h12, compilacao >=6h29, job >=6h50 com sync/setup: mesmo
+# sem OOM, morria no teto de 6h. E -j3 nao rendeu mais que o -j2 da #29
+# (52% em 3h14). Conclusao: uma run so nao fecha; a saida e ccache
+# persistido entre runs (actions/cache no workflow, Jadson cola o YAML):
+# a 1a run com ccache banca os objetos, a 2a reaproveita e so compila o
+# resto. BUILD_JOBS volta a 2 (mesmo ritmo observado, menos pico de RAM)
+# e o mka ganha watchdog de 5h15: se nao fechar, falha controlada ANTES
+# do teto de 6h, pra dar tempo de salvar o cache e subir o log (timeout
+# do job cancela tudo e pode perder o cache).
+BUILD_JOBS=2
+MKA_TIMEOUT_SECS=18900
 ARTIFACTS="${ARTIFACTS:-$KIT_DIR/artifacts}"
 MANIFEST_URL="https://github.com/RisingOS-XTI/android"
 MANIFEST_BRANCH="thirteen"
@@ -287,8 +302,17 @@ test -f kernel/samsung/exynos7885/arch/arm64/configs/exynos7885-a10_defconfig
 echo "kernel Eureka R15_rom + exynos7885-a10_defconfig presentes"
 
 # --- ccache ----------------------------------------------------------------
-export USE_CCACHE=0
-export CCACHE_DISABLE=1
+# Run #31: ccache LIGADO de proposito. Com CCACHE_DIR valido (correcao
+# da #27 abaixo) e actions/cache persistindo ~/.ccache entre runs, a
+# compilacao que nao cabe em 6h se divide em duas runs. Sem o cache do
+# workflow, ccache frio so adiciona overhead: o YAML novo e parte do
+# pacote. Limite de cache do GitHub: 10 GB/repo; teto do ccache em 9G
+# com compressao pra caber (eviction LRU se passar).
+export USE_CCACHE=1
+unset CCACHE_DISABLE || true
+export CCACHE_MAXSIZE=9G
+export CCACHE_COMPRESS=1
+export CCACHE_COMPRESSLEVEL=1
 export CCACHE_EXEC="${CCACHE_EXEC:-/usr/bin/ccache}"
 # Run #27 (2026-12-25): morreu no primeiro compile com
 # "ccache: error: Failed to create directory /home/runner/.ccache/tmp:
@@ -318,11 +342,13 @@ mkdir -p "$CCACHE_DIR/tmp"
 # Fail-fast: provar agora que o ccache inicializa, nao no primeiro
 # compile depois de sync+lunch+analise do Soong.
 test -d "$CCACHE_DIR/tmp"
-echo "CCACHE_DIR=$CCACHE_DIR (diretorio valido, tmp ok; ccache desativado)"
+echo "CCACHE_DIR=$CCACHE_DIR (diretorio valido, tmp ok; ccache LIGADO, max $CCACHE_MAXSIZE)"
+ccache -M "$CCACHE_MAXSIZE" >/dev/null 2>&1 || true
+ccache -s 2>/dev/null | head -20 || true
 # O binario TEM que continuar existindo: apagar /usr/bin/ccache
 # quebrou uma run em 0% (build chama o caminho absoluto). So confere.
 if [ -x /usr/bin/ccache ]; then
-  echo "ccache presente em /usr/bin/ccache (desativado, nao removido)"
+  echo "ccache presente em /usr/bin/ccache (ligado, nao removido)"
 else
   echo "AVISO: /usr/bin/ccache ausente; build pode falhar chamando o caminho" >&2
 fi
@@ -526,8 +552,11 @@ else
 fi
 lunch "rising_a10-${VARIANT}"
 prune_repo_objects
-# Swap extra de 4 GB (workflow ja cria 4 GB em /mnt/swapfile2; total
-# 8 GB extras, como na epoca do -j4). Criado aqui, depois da poda
+# Swap extra de 8 GB (workflow ja cria 4 GB em /mnt/swapfile2; total
+# 12 GB extras, swap total ~14 GiB com o de fabrica do runner). Run
+# #31 morreu calado a 70% mesmo com 10 GiB de swap total em -j3; em
+# -j2 com mais swap o pico tem mais folga antes do OOM kill (risco:
+# thrashing deixa lento, mas lento com cache bancado > morto sem nada). Criado aqui, depois da poda
 # (disco livre ~46 GB na #29/#30; custa 4 GB do out/) e antes do mka,
 # que e onde o pico de RAM acontece. No script, nao no workflow: o
 # conector do GitHub nao escreve .github/workflows e o Jadson nao
@@ -536,13 +565,13 @@ prune_repo_objects
 # segue com o swap existente em vez de matar a run apos o sync.
 if grep -q '/mnt/swapfile3' /proc/swaps 2>/dev/null; then
   echo "swap extra /mnt/swapfile3 ja ativo"
-elif [ "$(df -Pk . | awk 'NR==2 {print $4}')" -lt 15728640 ]; then
-  echo "AVISO: disco livre <15 GB apos poda; swap extra nao criado" >&2
-elif sudo fallocate -l 4G /mnt/swapfile3 2>/dev/null \
-     || sudo dd if=/dev/zero of=/mnt/swapfile3 bs=1M count=4096 status=none; then
+elif [ "$(df -Pk . | awk 'NR==2 {print $4}')" -lt 20971520 ]; then
+  echo "AVISO: disco livre <20 GB apos poda; swap extra nao criado" >&2
+elif sudo fallocate -l 8G /mnt/swapfile3 2>/dev/null \
+     || sudo dd if=/dev/zero of=/mnt/swapfile3 bs=1M count=8192 status=none; then
   sudo chmod 600 /mnt/swapfile3
   if sudo mkswap /mnt/swapfile3 >/dev/null && sudo swapon /mnt/swapfile3; then
-    echo "swap extra de 4 GB ativo em /mnt/swapfile3 (total extra: 8 GB)"
+    echo "swap extra de 8 GB ativo em /mnt/swapfile3 (total extra: 12 GB)"
   else
     echo "AVISO: mkswap/swapon do swap extra falhou; seguindo sem ele" >&2
   fi
@@ -551,8 +580,21 @@ else
 fi
 free -h || true
 df -h . || true
-echo "mka bacon -j$BUILD_JOBS (sync foi -j$SYNC_JOBS; JOBS do workflow=$JOBS ignorado)"
-mka bacon -j"$BUILD_JOBS"
+echo "mka bacon -j$BUILD_JOBS watchdog ${MKA_TIMEOUT_SECS}s (sync foi -j$SYNC_JOBS; JOBS do workflow=$JOBS ignorado)"
+set +e
+timeout -k 60 "$MKA_TIMEOUT_SECS" mka bacon -j"$BUILD_JOBS"
+MKA_RC=$?
+set -e
+ccache -s 2>/dev/null | head -20 || true
+if [ "$MKA_RC" -eq 124 ]; then
+  echo "WATCHDOG: mka passou de ${MKA_TIMEOUT_SECS}s sem fechar; falhando" >&2
+  echo "controlado antes do teto de 6h pra salvar ccache e log." >&2
+  echo "Proxima run reaproveita o cache e compila so o resto." >&2
+  exit 124
+elif [ "$MKA_RC" -ne 0 ]; then
+  echo "mka falhou com codigo $MKA_RC (ccache bancado pra proxima run)" >&2
+  exit "$MKA_RC"
+fi
 set -u
 
 # --- coleta ----------------------------------------------------------------
@@ -560,5 +602,5 @@ OUT="out/target/product/a10"
 ls -lh "$OUT"/*.zip
 cp "$OUT"/*.zip "$ARTIFACTS/"
 ( cd "$ARTIFACTS" && md5sum ./*.zip > md5sums.txt && cat md5sums.txt )
-command -v ccache >/dev/null 2>&1 && CCACHE_DISABLE= ccache -s || true
+command -v ccache >/dev/null 2>&1 && ccache -s || true
 echo "BUILD OK: zip em $ARTIFACTS"
