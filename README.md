@@ -327,3 +327,58 @@ historico completo pode aparecer mais adiante (releasetools/OTA);
 47G livres pode ainda ser pouco pro `out/` completo; a coleta de
 HEADs roda ~3 chamadas git por projeto (~1200 projetos), deve
 levar dezenas de segundos. Nada prova que compila ou boota.
+
+## Auditoria run #29 (2026-12-25)
+
+Progresso grande: compilacao chegou a 52% (75141/142525). Morreu no
+`recovery_sepolicy.cil`: checkpolicy `unknown type
+hal_lineage_fastcharge_default` em
+`device/samsung_slsi/sepolicy/common/vendor/hal_lineage_fastcharge_default.te:3`
+(o `set_prop` expandido). Sync retry, ccache e poda com HEAD
+funcionaram de novo; nao foram tocados.
+
+Causa, com fonte: o arquivo da Samsung (Roynas
+`android_device_samsung_slsi_sepolicy` branch `lineage-20`) e os
+irmaos `hal_lineage_{health,powershare,touch}_default.te` so
+referenciam os types. A declaracao
+(`type hal_lineage_fastcharge_default, domain;` +
+`hal_server_domain(...)` + `_exec` + `init_daemon_domain`) vive em
+`device/lineage/sepolicy/common/vendor/hal_lineage_fastcharge_default.te`
+— LineageOS `android_device_lineage_sepolicy` branch `lineage-20.0`,
+e identico no fork `minaripenguin/android_device_lineage_sepolicy`
+branch `thirteen`, que o manifesto base ja sincroniza
+(`snippets/lineage.xml`, path `device/lineage/sepolicy`). O projeto
+esta na arvore; o que falta e o include: no `build/make`
+(`core/config.mk:1267-1273`, mirror XTI `thirteen`) o
+`device/lineage/sepolicy/common/sepolicy.mk` so e incluido com
+`LINEAGE_BUILD` nao-vazio, e o `envsetup.sh` so seta `LINEAGE_BUILD`
+pra produto `lineage_*` — o nosso e `rising_a10`. E o mesmo motivo
+do include manual do `BoardConfigLineage.mk` (config.mk:360), ja
+feito no kit. A Eureka inclui a sepolicy Samsung
+(`universal7885-common/BoardConfigCommon.mk:112-113`) presumindo a
+da Lineage presente, como nas ROMs base Lineage/crDroid dela.
+
+Correcao em `scripts/build.sh` (sem push, sem run, aguardando
+aprovacao), mesmo padrao do BoardConfigLineage: append idempotente
+de `include device/lineage/sepolicy/common/sepolicy.mk` no fim do
+`device/samsung/a10/BoardConfig.mk` (depois do BoardConfigCommon),
+com fail-fast antes do lunch (`test -f` do sepolicy.mk + grep da
+declaracao do type). Exportar `LINEAGE_BUILD=a10` foi descartado:
+ligaria outros caminhos `lineage_*` do build e duplicaria o
+BoardConfigLineage manual. Como
+`BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE=ext4`, o
+`TARGET_USES_PREBUILT_VENDOR_SEPOLICY` nao vira true e o
+`common/sepolicy.mk` adiciona `common/dynamic` + `common/vendor`
+ao `BOARD_VENDOR_SEPOLICY_DIRS` (declaracoes) e `common/public` +
+`common/private` ao system_ext. O `exynos/sepolicy.mk` ficou fora:
+nada referencia `hal_lineage_livedisplay_exynos` nesta arvore e ele
+aponta pra `exynos/private`/`exynos/dynamic`, inexistentes no fork
+sincronizado. Sem duplicacao esperada: os arquivos de mesmo nome
+nas outras arvores (`hal_camera_default.te` etc.) so referenciam,
+nao declaram.
+
+Validacao: `bash -n` OK; append testado 2x em estrutura falsa
+(idempotente, 1 include). Incertezas: a sepolicy common inteira
+entrando pode revelar o proximo unknown type/duplicado mais adiante
+(private/public/dynamic nunca compilaram nesta combinacao); 52% nao
+prova o resto (kernel, imagens, tamanho do system) nem boot.

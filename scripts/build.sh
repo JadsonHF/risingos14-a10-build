@@ -380,6 +380,47 @@ if ! grep -qxF 'include vendor/lineage/config/BoardConfigLineage.mk' \
 fi
 grep -qxF 'include vendor/lineage/config/BoardConfigLineage.mk' \
   device/samsung/a10/BoardConfig.mk
+# Run #29 (2026-12-25): compilacao chegou a 52% (75141/142525) e
+# morreu no recovery_sepolicy.cil: checkpolicy "unknown type
+# hal_lineage_fastcharge_default" em
+# device/samsung_slsi/sepolicy/common/vendor/hal_lineage_fastcharge_default.te:3
+# (set_prop expandido). Aquele arquivo (Roynas lineage-20) e os
+# irmaos hal_lineage_{health,powershare,touch}_default.te so
+# REFERENCIAM os types; a declaracao (type ..._default, domain;
+# hal_server_domain(...)) vive em
+# device/lineage/sepolicy/common/vendor/hal_lineage_*_default.te
+# (LineageOS android_device_lineage_sepolicy lineage-20.0 e o fork
+# minaripenguin thirteen que o manifesto base ja sincroniza via
+# snippets/lineage.xml). O projeto sincroniza, mas ninguem inclui o
+# sepolicy.mk dele: no build/make (core/config.mk:1267-1273) esse
+# include so acontece com LINEAGE_BUILD nao-vazio, e o envsetup so
+# seta LINEAGE_BUILD pra produto lineage_*; o nosso e rising_a10.
+# Mesmo motivo pelo qual o BoardConfigLineage.mk acima precisou de
+# include manual (config.mk:360). Exportar LINEAGE_BUILD=a10
+# ligaria os dois includes de uma vez, mas tambem outros caminhos
+# lineage_* do build e duplicaria o BoardConfigLineage manual;
+# correcao minima e no mesmo padrao: include manual da sepolicy
+# common no fim do BoardConfig do a10 (depois do BoardConfigCommon,
+# que ja incluiu samsung_slsi + hardware/samsung-ext). Sem o
+# exynos/sepolicy.mk: nada referencia hal_lineage_livedisplay_exynos
+# nesta arvore e ele aponta pra exynos/private e exynos/dynamic,
+# que nao existem no fork sincronizado.
+# BOARD_VENDORIMAGE_FILE_SYSTEM_TYPE=ext4 no BoardConfigCommon =>
+# TARGET_USES_PREBUILT_VENDOR_SEPOLICY nao vira true, entao o
+# common/sepolicy.mk adiciona common/dynamic + common/vendor ao
+# BOARD_VENDOR_SEPOLICY_DIRS (onde estao as declaracoes) e
+# common/public + common/private ao system_ext.
+test -f device/lineage/sepolicy/common/sepolicy.mk
+grep -q '^type hal_lineage_fastcharge_default, domain;' \
+  device/lineage/sepolicy/common/vendor/hal_lineage_fastcharge_default.te
+if ! grep -qxF 'include device/lineage/sepolicy/common/sepolicy.mk' \
+       device/samsung/a10/BoardConfig.mk; then
+  printf '\n# RisingOS 1.4: sepolicy Lineage (types hal_lineage_*_default);\n# sem LINEAGE_BUILD o build/make nao inclui (run #29, 52%%)\ninclude device/lineage/sepolicy/common/sepolicy.mk\n' \
+    >> device/samsung/a10/BoardConfig.mk
+fi
+grep -qxF 'include device/lineage/sepolicy/common/sepolicy.mk' \
+  device/samsung/a10/BoardConfig.mk
+echo "device/lineage/sepolicy/common incluido; hal_lineage_fastcharge_default declarado"
 # Ferramentas absolutas que o cmd original do generated_kernel_includes
 # vai usar (KERNEL_MAKE_CMD/HOSTCC em BoardConfigKernel.mk): conferir
 # agora, nao na execucao da regra.
