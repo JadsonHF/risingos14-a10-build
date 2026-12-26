@@ -382,3 +382,57 @@ Validacao: `bash -n` OK; append testado 2x em estrutura falsa
 entrando pode revelar o proximo unknown type/duplicado mais adiante
 (private/public/dynamic nunca compilaram nesta combinacao); 52% nao
 prova o resto (kernel, imagens, tamanho do system) nem boot.
+
+## Auditoria run #30 (2026-12-26)
+
+52% de novo (75141/142525), `recovery_sepolicy.cil`, agora checkpolicy
+`duplicate entry for genfs entry (sysfs,
+/devices/platform/battery/power_supply/battery/batt_slate_mode)`.
+Sync de primeira, ccache, poda com HEAD e o include da sepolicy
+Lineage funcionaram; o `unknown type` da #29 sumiu.
+
+Causa, corrigindo a hipotese inicial: a duplicata NAO veio da
+sepolicy common da Lineage (dynamic/private dela nao tem essa
+entrada). E Eureka x SLSI, ambas incluidas pelo
+`universal7885-common/BoardConfigCommon.mk` (sepolicy.mk da SLSI +
+`sepolicy/vendor` da universal7885-common), contexto identico
+`u:object_r:sysfs_battery_writable:s0`:
+`device/samsung_slsi/sepolicy/common/vendor/genfs_contexts:27` e
+`device/samsung/universal7885-common/sepolicy/vendor/genfs_contexts:4`.
+Ja existia antes; na #29 o unknown type parou o checkpolicy antes
+da duplicata e mascarou. Varredura de todas as arvores incluidas
+(vendor/public/private: SLSI+teegris, samsung-ext, Eureka, Lineage
+common, system/sepolicy): unica duplicata de genfs; sem duplicata
+entre arvores em file/property/service/vndservice/seapp_contexts,
+sem type/attribute/typealias declarado duas vezes. (Uma entrada
+identica de hwservice_contexts entre lineage dynamic e vendor, que
+o include upstream sempre juntou; contextos nao passam pelo
+checkpolicy.)
+
+Correcao em `scripts/build.sh`, generica: deduplicar os
+`genfs_contexts` das arvores incluidas antes do lunch, mantendo a
+primeira ocorrencia de (fs, path) e removendo so duplicata com
+contexto identico (rotulo nao muda; remove a linha do lado Eureka).
+Contexto divergente pro mesmo (fs, path) e fail-fast, nao escolha
+calada. Fail-fast final: `batt_slate_mode` unico com o contexto
+esperado. Idempotente.
+
+Tempo (proposta de 2026-12-26, contas em
+`~/workspace/proactivity/risingos-run30-tempo-6h.md`): -j2 fez 52%
+em ~3h14 de compilacao, fechar projetava >6h e o job morre em 6h
+(timeout 360). `BUILD_JOBS` 2 -> 3 (meio-termo; -j4 morreu calado a
+38% nas #23/#24, suspeita de OOM nunca provada) + swap extra de
+4 GB criado no script apos a poda, antes do mka (workflow 4 GB +
+script 4 GB = 8 GB extras; no script porque o conector nao escreve
+`.github/workflows`, entao vale no push sem colar YAML). Swap
+fail-soft com aviso, guard de disco livre <15 GB, custa 4 GB dos
+~46 GB livres pos-poda.
+
+Validacao: `bash -n` OK; dedup testado em arvore falsa com os
+arquivos reais: remove 1 linha (Eureka), 2a vez remove 0
+(idempotente), contexto divergente sai com erro. Incertezas: -j3
+pode voltar a morte calada por RAM; outro erro de sepolicy/build
+pode aparecer depois dos 52% (kernel, imagens, OTA, tamanho do
+system); nada prova compilar nem bootar. Push seria so
+`scripts/build.sh` + `README.md`, aguardando aprovacao do Jadson;
+RUN e dele, sem correcao depois do RUN.

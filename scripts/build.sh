@@ -12,7 +12,16 @@ JOBS="${JOBS:-2}"
 # o default acima: a run #24 compilou em -j4, nao -j2, e morreu no mesmo
 # aapt2 da #23. Forcar o paralelismo do build aqui (sync continua no JOBS
 # do workflow, que e rapido e nao estoura RAM).
-BUILD_JOBS=2
+# Run #29/#30: -j2 chegou a 52% (75141/142525) em ~3h14 so de compilacao;
+# no mesmo ritmo fechar passa de 6h, e job do GitHub morre em 6h
+# (timeout-minutes: 360) mesmo sem erro. -j4 morreu calado a 38% nas
+# #23/#24 (suspeita de OOM, nunca provada; swap extra era 8 GB na epoca,
+# depois caiu pra 4 GB no workflow). -j3 e o meio-termo nunca testado:
+# se render ~30-40% a mais, compilacao cai pra ~4h30 e sobra margem.
+# Risco honesto: pode voltar a morte calada por RAM. Mitigacao no mesmo
+# pacote: swap extra de 4 GB criado no script apos a poda (workflow 4 GB
+# + script 4 GB = 8 GB extras, sem precisar colar workflow novo).
+BUILD_JOBS=3
 ARTIFACTS="${ARTIFACTS:-$KIT_DIR/artifacts}"
 MANIFEST_URL="https://github.com/RisingOS-XTI/android"
 MANIFEST_BRANCH="thirteen"
@@ -421,6 +430,83 @@ fi
 grep -qxF 'include device/lineage/sepolicy/common/sepolicy.mk' \
   device/samsung/a10/BoardConfig.mk
 echo "device/lineage/sepolicy/common incluido; hal_lineage_fastcharge_default declarado"
+# Run #30 (2026-12-26): 52% de novo, recovery_sepolicy.cil, agora
+# checkpolicy "duplicate entry for genfs entry (sysfs,
+# /devices/platform/battery/power_supply/battery/batt_slate_mode)".
+# Auditoria nas arvores sincronizadas: a duplicata NAO e da Lineage
+# (dynamic/private dela nao tem essa entrada); e Eureka x SLSI, ambas
+# incluidas pelo BoardConfigCommon (sepolicy.mk da SLSI + vendor da
+# universal7885-common), com contexto IDENTICO
+# (u:object_r:sysfs_battery_writable:s0):
+#   device/samsung_slsi/sepolicy/common/vendor/genfs_contexts:27
+#   device/samsung/universal7885-common/sepolicy/vendor/genfs_contexts:4
+# Ela ja existia antes; na #29 o unknown type parou o checkpolicy
+# antes de ele chegar na duplicata, mascarando o problema.
+# Varredura completa das arvores incluidas (vendor/public/private da
+# SLSI+teegris, samsung-ext, Eureka, Lineage common, system/sepolicy):
+# essa e a UNICA duplicata de genfs; file/property/service/vndservice/
+# seapp sem duplicata entre arvores, type/attribute/typealias sem
+# declaracao duplicada. (hwservice_contexts tem 1 entrada identica
+# entre lineage dynamic e vendor, que o include upstream sempre
+# juntou; contextos nao sao compilados pelo checkpolicy.)
+# Correcao robusta e generica: deduplicar genfs_contexts das arvores
+# incluidas mantendo a primeira ocorrencia de (fs, path) e removendo
+# so duplicatas com contexto identico (rotulo nao muda). Contexto
+# divergente pra mesmo (fs, path) = fail-fast antes do lunch, nao
+# escolher calado. Idempotente: rodar de novo nao remove nada.
+python3 - <<'PYEOF'
+import pathlib, sys
+
+arquivos = [
+    "device/samsung_slsi/sepolicy/common/vendor/genfs_contexts",
+    "device/samsung_slsi/sepolicy/tee/teegris/vendor/genfs_contexts",
+    "hardware/samsung-ext/interfaces/sepolicy/vendor/genfs_contexts",
+    "device/samsung/universal7885-common/sepolicy/vendor/genfs_contexts",
+    "device/lineage/sepolicy/common/dynamic/genfs_contexts",
+    "device/lineage/sepolicy/common/private/genfs_contexts",
+    "device/lineage/sepolicy/common/vendor/genfs_contexts",
+]
+vistos = {}
+removidas = 0
+for nome in arquivos:
+    p = pathlib.Path(nome)
+    if not p.is_file():
+        continue
+    linhas = p.read_text(errors="ignore").splitlines(keepends=True)
+    novas = []
+    mudou = False
+    for linha in linhas:
+        t = linha.split()
+        if len(t) >= 4 and t[0] == "genfscon":
+            chave = (t[1], t[2])
+            if chave in vistos:
+                if vistos[chave][1] != t[3]:
+                    print("ERRO: genfs duplicado com contexto divergente: "
+                          "%s %s em %s (%s) vs %s (%s)"
+                          % (chave[0], chave[1], vistos[chave][0],
+                             vistos[chave][1], nome, t[3]), file=sys.stderr)
+                    sys.exit(1)
+                print("genfs duplicado removido de %s: %s %s %s "
+                      "(ja em %s)" % (nome, t[1], t[2], t[3],
+                                      vistos[chave][0]))
+                removidas += 1
+                mudou = True
+                continue
+            vistos[chave] = (nome, t[3])
+        novas.append(linha)
+    if mudou:
+        p.write_text("".join(novas))
+print("genfs_contexts deduplicados: %d linha(s) removida(s)" % removidas)
+# Fail-fast no caso concreto da #30: exatamente 1 entrada, contexto certo.
+batt = [v for k, v in vistos.items()
+        if k == ("sysfs",
+                 "/devices/platform/battery/power_supply/battery/batt_slate_mode")]
+if len(batt) != 1 or batt[0][1] != "u:object_r:sysfs_battery_writable:s0":
+    print("ERRO: batt_slate_mode ausente ou com contexto inesperado: %s"
+          % batt, file=sys.stderr)
+    sys.exit(1)
+print("batt_slate_mode unico (%s), contexto preservado" % batt[0][0])
+PYEOF
 # Ferramentas absolutas que o cmd original do generated_kernel_includes
 # vai usar (KERNEL_MAKE_CMD/HOSTCC em BoardConfigKernel.mk): conferir
 # agora, nao na execucao da regra.
@@ -440,6 +526,31 @@ else
 fi
 lunch "rising_a10-${VARIANT}"
 prune_repo_objects
+# Swap extra de 4 GB (workflow ja cria 4 GB em /mnt/swapfile2; total
+# 8 GB extras, como na epoca do -j4). Criado aqui, depois da poda
+# (disco livre ~46 GB na #29/#30; custa 4 GB do out/) e antes do mka,
+# que e onde o pico de RAM acontece. No script, nao no workflow: o
+# conector do GitHub nao escreve .github/workflows e o Jadson nao
+# precisa colar YAML novo pra isso valer no push. Fail-soft: swap e
+# mitigacao do -j3, nao requisito provado; se nao criar, avisa e
+# segue com o swap existente em vez de matar a run apos o sync.
+if grep -q '/mnt/swapfile3' /proc/swaps 2>/dev/null; then
+  echo "swap extra /mnt/swapfile3 ja ativo"
+elif [ "$(df -Pk . | awk 'NR==2 {print $4}')" -lt 15728640 ]; then
+  echo "AVISO: disco livre <15 GB apos poda; swap extra nao criado" >&2
+elif sudo fallocate -l 4G /mnt/swapfile3 2>/dev/null \
+     || sudo dd if=/dev/zero of=/mnt/swapfile3 bs=1M count=4096 status=none; then
+  sudo chmod 600 /mnt/swapfile3
+  if sudo mkswap /mnt/swapfile3 >/dev/null && sudo swapon /mnt/swapfile3; then
+    echo "swap extra de 4 GB ativo em /mnt/swapfile3 (total extra: 8 GB)"
+  else
+    echo "AVISO: mkswap/swapon do swap extra falhou; seguindo sem ele" >&2
+  fi
+else
+  echo "AVISO: nao consegui criar /mnt/swapfile3; seguindo sem swap extra" >&2
+fi
+free -h || true
+df -h . || true
 echo "mka bacon -j$BUILD_JOBS (sync foi -j$SYNC_JOBS; JOBS do workflow=$JOBS ignorado)"
 mka bacon -j"$BUILD_JOBS"
 set -u
