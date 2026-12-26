@@ -35,6 +35,23 @@ JOBS="${JOBS:-2}"
 # e o mka ganha watchdog de 5h15: se nao fechar, falha controlada ANTES
 # do teto de 6h, pra dar tempo de salvar o cache e subir o log (timeout
 # do job cancela tudo e pode perder o cache).
+# Run #32 (2026-12-26): o watchdog nasceu quebrado: `timeout 18900 mka`
+# falhou com "timeout: failed to run command 'mka': No such file or
+# directory", exit 127, compilacao nem comecou e o ccache ficou 0/9G.
+# mka e FUNCAO do shell (build/envsetup.sh), nao executavel no PATH;
+# o timeout do coreutils so executa binario. Exportar a funcao
+# (export -f mka + bash -c) nao resolve limpo: mka depende de outras
+# funcoes/variaveis do envsetup (lunch, TOP, ANDROID_BUILD_TOP...), e
+# re-source + lunch num bash -c filho custa minutos e o TERM do
+# timeout cairia so no bash, com ninja/soong orfaos escrevendo no
+# ccache durante o save. Correcao: watchdog proprio no script --
+# mka em background (fork do shell atual, funcao e ambiente
+# preservados) com set -m pra ganhar process group proprio; estourou
+# o prazo, TERM no grupo inteiro (soong/ninja/clang), 60s de graca,
+# KILL no grupo, rc 124 igual ao timeout. ccache/BUILD_JOBS=2/swap
+# intactos. Detalhe pego no teste falso: kill -0 em filho terminado
+# (zumbi ate o wait) retorna sucesso, entao "vivo" se checa pelo
+# estado em /proc, nao so kill -0.
 BUILD_JOBS=2
 MKA_TIMEOUT_SECS=18900
 ARTIFACTS="${ARTIFACTS:-$KIT_DIR/artifacts}"
@@ -581,8 +598,60 @@ fi
 free -h || true
 df -h . || true
 echo "mka bacon -j$BUILD_JOBS watchdog ${MKA_TIMEOUT_SECS}s (sync foi -j$SYNC_JOBS; JOBS do workflow=$JOBS ignorado)"
+# Watchdog proprio (run #32): mka e funcao do envsetup, `timeout mka`
+# nao executa funcao de shell (exit 127 sem compilar nada). Roda em
+# background no shell atual (fork preserva funcao/ambiente do lunch)
+# e mata o process group inteiro se passar do prazo.
+# --- BEGIN watchdog ---
+_pid_alive() {
+  # kill -0 sozinho nao basta: filho terminado vira zumbi ate o wait
+  # e kill -0 em zumbi retorna sucesso (watchdog esperaria o prazo
+  # inteiro a toa apos o mka terminar). Estado Z em /proc = morto,
+  # so falta colher o rc com wait.
+  [ -d "/proc/$1" ] || return 1
+  local state
+  state="$(sed 's/.*) //' "/proc/$1/stat" 2>/dev/null | awk '{print $1}')"
+  [ -n "$state" ] && [ "$state" != "Z" ]
+}
+run_mka_watchdog() {
+  local timeout_secs="$1"; shift
+  local grace_secs="${MKA_WATCHDOG_GRACE_SECS:-60}"
+  # set -m: job em background ganha process group proprio, pra matar
+  # a arvore (soong/ninja/clang) sem matar este script. stdin de
+  # /dev/null: grupo em background lendo terminal levaria SIGTTIN
+  # (no runner nao ha tty, mas nao custa).
+  set -m
+  "$@" < /dev/null &
+  local pid=$!
+  local start=$SECONDS
+  while _pid_alive "$pid"; do
+    local elapsed=$((SECONDS - start))
+    if [ "$elapsed" -ge "$timeout_secs" ]; then
+      echo "WATCHDOG: mka passou de ${timeout_secs}s; TERM no grupo $pid" >&2
+      kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+      local grace_start=$SECONDS
+      while _pid_alive "$pid" && [ $((SECONDS - grace_start)) -lt "$grace_secs" ]; do
+        sleep 1
+      done
+      if _pid_alive "$pid"; then
+        echo "WATCHDOG: nao morreu no TERM; KILL no grupo $pid" >&2
+        kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+      fi
+      wait "$pid" 2>/dev/null
+      set +m
+      return 124
+    fi
+    local remaining=$((timeout_secs - elapsed))
+    if [ "$remaining" -gt 5 ]; then sleep 5; else sleep 1; fi
+  done
+  wait "$pid"
+  local rc=$?
+  set +m
+  return "$rc"
+}
+# --- END watchdog ---
 set +e
-timeout -k 60 "$MKA_TIMEOUT_SECS" mka bacon -j"$BUILD_JOBS"
+run_mka_watchdog "$MKA_TIMEOUT_SECS" mka bacon -j"$BUILD_JOBS"
 MKA_RC=$?
 set -e
 ccache -s 2>/dev/null | head -20 || true

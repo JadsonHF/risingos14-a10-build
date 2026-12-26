@@ -481,3 +481,41 @@ preprocessamento/lookup de 100k acoes; OOM pode voltar mesmo em -j2
 na fase de link/dex; nada prova compilar nem bootar. Push seria
 `scripts/build.sh` + `README.md` pelo conector e o workflow colado
 pelo Jadson; RUN e dele, sem correcao depois do RUN.
+
+## Auditoria run #32 (2026-12-26): watchdog quebrado, nem compilou
+
+Run #32 com o pacote da #31 (ccache persistido + -j2 + swap maior +
+watchdog) e o workflow novo colado: sync, poda e swap extra de 8 GB
+ok (swap total 14 GiB, 38G livres), mas a compilacao nem comecou:
+`timeout: failed to run command 'mka': No such file or directory`,
+exit 127, ccache 0.00/9.00 GB. Causa: `mka` e funcao do shell
+(`build/envsetup.sh`), nao executavel; o `timeout` do coreutils so
+executa binario. O watchdog da #31 nasceu quebrado e a run morreu
+em segundos depois do lunch -- pelo menos nao gastou horas nem
+bancou cache vazio por cima de nada (nao havia cache ainda).
+
+Correcao em `scripts/build.sh` (sem push): watchdog proprio no
+script, sem `timeout` externo. `run_mka_watchdog 18900 mka bacon
+-j2` roda o mka em background no shell atual (fork preserva funcao
+e ambiente do lunch) com `set -m` pra ganhar process group proprio;
+passou de 5h15, TERM no grupo inteiro (soong/ninja/clang), 60s de
+graca, KILL no grupo, rc 124 -- mesmo contrato que o codigo abaixo
+ja esperava do `timeout -k 60`. Alternativas descartadas: `export
+-f mka` + `bash -c` (mka depende de outras funcoes/variaveis do
+envsetup) e re-source + lunch num filho (custa minutos e o TERM
+cairia so no bash, deixando ninja orfao escrevendo no ccache
+durante o save). ccache persistido, `BUILD_JOBS=2` e swap intactos;
+workflow nao muda (o YAML colado na #32 continua valendo).
+
+Validacao: `bash -n` OK; watchdog extraido do proprio build.sh e
+testado com mka falso (funcao de shell): sucesso propaga rc 0,
+falha propaga rc 7, funcao travada com filho `sleep 300` morre no
+prazo com rc 124 e sem filho vivo, funcao que ignora TERM morre no
+KILL apos a graca. Detalhe pego no teste: `kill -0` em filho zumbi
+retorna sucesso, entao "vivo" e checado pelo estado em `/proc`.
+Incertezas: comportamento do soong/ninja ao TERM do grupo nao foi
+testado de verdade (so no falso); deteccao de fim atrasa ate 5s
+(poll), irrelevante em 5h15; a 1a run com ccache de verdade ainda
+e a proxima. Push seria so `scripts/build.sh` + `README.md`,
+aguardando aprovacao do Jadson; RUN e dele, sem correcao depois
+do RUN.
