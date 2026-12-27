@@ -744,3 +744,53 @@ visto e pode passar da folga nova; nada prova compilar nem
 bootar. Push seria so `scripts/build.sh` + `README.md`,
 aguardando aprovacao do Jadson; RUN e dele, sem correcao depois
 do RUN.
+
+## Auditoria run #37 (2026-12-27): poda fina apagou header de test/ usado pelo bacon
+
+Print da run #37 (pacote da #36: poda fina + external/cts/test +
+symbols): morreu a 6% (8892/142525) em ~20min, ccache hits
+65.82% (106316/161515, cache 3.54/4.00G), erro de compilacao:
+`#include <libvts_vintf_test_common/common.h>` nao encontrado
+(1 error, ninja exit 1).
+
+Causa: a correcao da #36 apagou `cts`, `test` e
+`platform_testing` INTEIROS, forcados, sob a evidencia fraca de
+que o log da #31 so mostrava referencias de parse de Android.mk.
+O header mora em
+`test/vts-testcase/hal/treble/vintf/libvts_vintf_test_common/include/`
+e quem inclui nao e teste nenhum: e
+`system/libvintf/AssembleVintf.cpp` (libassemblevintf, base da
+ferramenta host `assemble_vintf` que gera manifest VINTF durante
+o build), que linka `libvts_vintf_test_common` como static_lib.
+Ou seja, `test/` contem header/lib consumidos pelo bacon via
+`-I` e `static_libs`, mesmo sem nenhum teste compilar. Mesmo
+padrao das #35 (bin/go) e da licao antiga: arvore de teste nao e
+arvore morta.
+
+Correcao em `scripts/build.sh` (sem push, workflow nao muda):
+`cts`/`test`/`platform_testing` saem da lista forcada e passam
+pelo mesmo crivo do `external`: poda so de filho direto
+(`cts/*`, `test/*`, `platform_testing/*`) sem referencia literal
+nos `.ninja`, com a extracao de referencias ampliada pra esses
+prefixos (o `-Itest/vts-testcase/.../include` aparece literal no
+comando). Filho direto e o limite seguro: candidato ancestral de
+qualquer referencia casa por prefixo e fica inteiro; podar mais
+fundo apagaria header dentro de um `-I` referenciado. Ganho de
+disco quase todo mantido (cts 1.7G + test 358M; so os filhos
+referenciados ficam, ex. `test/vts-testcase`). Forcados grandes
+(remoteexecution-client/abi-dumps/android-emulator), poda fina de
+prebuilts, external e symbols intactos.
+
+Validacao: `bash -n` OK; podador extraido e testado em estrutura
+falsa com ninja referenciando o `-I` do libvts_vintf_test_common,
+`cts/hostsidetests` e `platform_testing/used`:
+`test/vts-testcase` e os referenciados mantidos, `test/mlts`,
+`cts/tests`, `platform_testing/unused`, forcados e external sem
+referencia podados. Incertezas: outro filho de cts/test/
+platform_testing pode ser lido por caminho implicito fora dos
+.ninja (mesma incerteza de sempre; falha com arquivo faltando,
+ccache bancado, proxima run ressincroniza); ganho real so o
+proximo log mostra; pico de empacotamento continua nunca visto;
+nada prova compilar nem bootar. Push seria so
+`scripts/build.sh` + `README.md`, aguardando aprovacao do Jadson;
+RUN e dele, sem correcao depois do RUN.

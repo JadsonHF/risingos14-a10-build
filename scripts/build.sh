@@ -706,8 +706,27 @@ echo "mka bacon -j$BUILD_JOBS watchdog ${MKA_TIMEOUT_SECS}s (sync foi -j$SYNC_JO
 #  principal, nao so do bootstrap. Apagar = "could not import
 #  google.golang.org/protobuf/... (file not found)".
 # Estimativa: 17-20G liberados no comeco do build, antes do out/
-# crescer. cts/test/frameworks/packages/external ficam: regras de
-# license metadata e copias leem arquivos deles durante o build.
+# crescer. frameworks/packages ficam: regras de license metadata e
+# copias leem arquivos deles durante o build.
+# Run #37 (2026-12-27): a poda fina da #36 apagou cts/test/
+# platform_testing INTEIROS forcados e o build morreu a 6%
+# (8892/142525) em ~20min: "#include
+# <libvts_vintf_test_common/common.h> file not found". O header
+# mora em test/vts-testcase/hal/treble/vintf/
+# libvts_vintf_test_common/include/ e quem inclui NAO e teste: e
+# system/libvintf/AssembleVintf.cpp (libassemblevintf, ferramenta
+# host assemble_vintf usada no build pra gerar manifest VINTF).
+# Ou seja, test/ tem header/lib consumidos pelo bacon via -I e
+# static_libs, mesmo sem nenhum teste compilar; o log da #31 so
+# mostrar parse de Android.mk nao provava ausencia de uso. O -I
+# aparece literal nos .ninja, entao a correcao e tratar
+# cts/test/platform_testing como external: nada forcado, poda so
+# de filho direto (cts/*, test/*, platform_testing/*) sem
+# referencia literal nos .ninja. Filho direto e o limite seguro:
+# candidato ancestral de qualquer referencia (-I, src, license)
+# casa por prefixo e fica; podar mais fundo apagaria header
+# dentro de um -I referenciado. Ganho quase todo mantido: cts
+# 1.7G + test 358M, e so os filhos referenciados ficam.
 # --- BEGIN prune ---
 prune_protected() {
   case "$1" in
@@ -741,7 +760,7 @@ prune_unused_prebuilts() {
   # (centenas de MB) competiria com o build em -j2.
   local refs_file
   refs_file="$(mktemp)"
-  grep -hoE '(prebuilts|external)/[^[:space:]]+' "${ninja_files[@]}" \
+  grep -hoE '(prebuilts|external|cts|test|platform_testing)/[^[:space:]]+' "${ninja_files[@]}" \
     2>/dev/null | sort -u > "$refs_file" || true
   if [ ! -s "$refs_file" ]; then
     echo "poda pos-analise: nenhuma referencia extraida; nao podando" >&2
@@ -751,8 +770,10 @@ prune_unused_prebuilts() {
   echo "== poda pos-analise de prebuilts sem uso no bacon =="
   df -h . || true
   du -sh prebuilts/*/* external/* 2>/dev/null | sort -rh | head -30 || true
+  # cts/test/platform_testing NAO sao forcados (run #37): test/
+  # tem header/lib usados pelo bacon (libvts_vintf_test_common).
   for cand in prebuilts/remoteexecution-client prebuilts/abi-dumps \
-              prebuilts/android-emulator cts test platform_testing; do
+              prebuilts/android-emulator; do
     if [ -d "$cand" ]; then
       echo "podando $cand ($(du -sh "$cand" 2>/dev/null | awk '{print $1}')) forcado pos-analise"
       rm -rf "$cand"
@@ -776,7 +797,10 @@ prune_unused_prebuilts() {
       rm -rf "$cand"
     done
   done
-  for cand in external/*; do
+  # external e cts/test/platform_testing so em filho direto:
+  # subdir pode ser header alcancado via -I do pai (run #37:
+  # test/vts-testcase/.../libvts_vintf_test_common/include).
+  for cand in external/* cts/* test/* platform_testing/*; do
     [ -d "$cand" ] || continue
     if grep -Fq -- "$cand" "$refs_file" 2>/dev/null; then
       continue
@@ -786,7 +810,7 @@ prune_unused_prebuilts() {
   done
   echo "== disco depois da poda pos-analise =="
   df -h . || true
-  du -sh prebuilts external 2>/dev/null || true
+  du -sh prebuilts external cts test platform_testing 2>/dev/null || true
   du -sh prebuilts/* 2>/dev/null | sort -rh | head -15 || true
   rm -f "$refs_file"
   # symbols/: copias unstripped pra debug/tombstone, nao entram no
