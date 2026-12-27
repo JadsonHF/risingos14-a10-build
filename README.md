@@ -567,3 +567,65 @@ exigir uma 3a run; swap menor pode voltar o OOM no link/dex em
 -j2. Nada prova compilar nem bootar. Push seria so
 `scripts/build.sh` + `README.md`, aguardando aprovacao do Jadson;
 RUN e dele, sem correcao depois do RUN.
+
+## Auditoria run #34 (2026-12-27): guarda de disco funcionou, disco nao
+
+Print da run #34 (pacote da #33: ccache 6G, swap extra 4 GB, guarda
+de disco): watchdog parou controlado com rc 125 e 5.1G livres
+(146G, 141G usados, 97%), log salvo -- a guarda cumpriu o papel.
+O ccache da #33 foi reaproveitado: hits 22.86% (12939/56610),
+misses 43671, cache 3.97/6.00G. Mesmo assim encheu em ~54%
+(76757/142525).
+
+Contas: inicio do mka com ~38-42G livres (46G pos-poda do .repo,
+menos swap extra 4 GB e o ccache restaurado), fim com 5.1G:
+out/ + crescimento do ccache consumiram ~33-37G em 54%. Na #31,
+sem ccache, 42G chegaram a 70% sem morrer de disco; o ccache
+duplica objeto (out/*.o + cache comprimido) e come a folga que o
+out/ usava sozinho. Faltam 46% + empacotamento (imagens + OTA +
+target-files coexistindo, pico nunca visto): precisa de ~15-25G
+a mais do que a #34 tinha. /mnt e o mesmo disco (df /mnt =
+/dev/root 146G nos logs), nao ha volume separado pra mover
+ccache/out. Apagar intermediates do out/ durante o build foi
+descartado: .o pode ser reusado em outro link da mesma run e o
+ninja nao recheca saida apagada no meio.
+
+Correcao empacotada em `scripts/build.sh` (sem push, workflow nao
+muda):
+
+1. Poda pos-analise de prebuilts (`prune_unused_prebuilts`, em
+   background): espera o `out/build-rising_a10-package.ninja`
+   (ultimo gerado, depois da analise do Soong e do kati) + 180s
+   (passa a checagem de regeneracao do ninja) e apaga arvores sem
+   uso no bacon. Cortar prebuilts antes da analise ja quebrou o
+   Soong repetidas vezes; depois do ninja gerado, arvore sem
+   referencia nos .ninja nao e entrada de regra. Forcados, com
+   evidencia do log da #31 (0 referencias executadas ate 70%; o
+   resto e link/dex/imagens/OTA): `remoteexecution-client` 9.1G
+   (so com RBE), `abi-dumps` 6.5G (so alvo de checagem de ABI),
+   `android-emulator` 1.6G (so alvo emulador) e os .a do
+   bootstrap Go em `out/host/linux-x86/bin/go`. Genericos
+   `prebuilts/*/*` e `prebuilts/*` sem referencia literal nos
+   .ninja (jdk velho, sdk/repo, vndk velho, misc/tools/module_sdk/
+   maven_repo nao usados), protegendo clang, jdk17, sdk
+   current/tools, build-tools, kernel-build-tools e go.
+   Estimativa: 17-20G liberados no comeco, antes do out/ crescer.
+   cts/test/frameworks/packages/external ficam (license metadata
+   e copias leem deles durante o build).
+2. Teto do ccache 6G -> 4G (a #34 terminou em 3.97G; teto menor
+   impede crescer mais 2G, com eviction LRU do resto) e
+   compressao nivel 1 -> 3.
+3. Diagnostico: watchdog loga disco/RAM/swap a cada 10 min e, na
+   parada por disco, `du` de out/ccache/prebuilts/.repo.
+
+Validacao: `bash -n` OK; podador extraido e testado em estrutura
+falsa (ninja falso referenciando jdk17/sdk/current/misc/common/
+gradle usado/clang): forcados e sem-referencia removidos,
+referenciados e protegidos mantidos. Incertezas: regra tardia
+podendo ler arquivo podado por caminho implicito fora dos .ninja
+(falha com arquivo faltando, ccache bancado, proxima run
+ressincroniza); pico do empacotamento continua nunca visto e
+pode passar da folga nova; ccache de 4G pode dar hit menor e
+exigir outra run; nada prova compilar nem bootar. Push seria so
+`scripts/build.sh` + `README.md`, aguardando aprovacao do Jadson;
+RUN e dele, sem correcao depois do RUN.

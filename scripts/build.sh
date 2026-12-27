@@ -67,6 +67,23 @@ JOBS="${JOBS:-2}"
 # vezes (auditorias 2026-12-19/#28). E o watchdog ganha guarda de
 # disco: livre <6G, mata o grupo de forma controlada (rc 125) ANTES
 # do runner morrer sem log, deixando espaco pra salvar ccache/log.
+# Run #34 (2026-12-27): guarda de disco funcionou (parada controlada
+# rc 125, 5.1G livres, log salvo) e o ccache da #33 foi reaproveitado
+# (hits 22.86%, 12939/56610; cache 3.97/6G), mas o disco encheu em
+# ~54% (76757/142525). Contas: inicio do mka com ~38-42G livres
+# (46G pos-poda, menos swap extra 4 GB e o ccache restaurado), fim
+# com 5.1G: out/ + crescimento do ccache consumiram ~33-37G em 54%.
+# Na #31, sem ccache, 42G chegaram a 70% sem morrer de disco; o
+# ccache duplica objeto (out/*.o + cache comprimido) e come a folga.
+# Faltam os 46% restantes + empacotamento (imagens/OTA/target-files
+# coexistindo): precisa de ~15-25G a mais. /mnt e o MESMO disco
+# (df /mnt = /dev/root 146G nos logs), nao ha volume separado pra
+# mover ccache/out. Correcao: poda pos-analise de prebuilts sem uso
+# no bacon (funcao prune_unused_prebuilts abaixo, ~17-20G), teto do
+# ccache 6G->4G (fim da #34 ja estava em 3.97G; teto menor impede
+# crescer mais 2G) e compressao nivel 3. Apagar intermediates do
+# out/ durante o build foi descartado: .o pode ser reusado em outro
+# link da mesma run e o ninja nao recheca saida apagada no meio.
 BUILD_JOBS=2
 MKA_TIMEOUT_SECS=18900
 ARTIFACTS="${ARTIFACTS:-$KIT_DIR/artifacts}"
@@ -340,14 +357,15 @@ echo "kernel Eureka R15_rom + exynos7885-a10_defconfig presentes"
 # compilacao que nao cabe em 6h se divide em duas runs. Sem o cache do
 # workflow, ccache frio so adiciona overhead: o YAML novo e parte do
 # pacote. Limite de cache do GitHub: 10 GB/repo; teto do ccache em
-# 6G (run #33: 9G + swap 8 GB estouraram o disco; o export aqui
+# 4G (run #33: 9G + swap 8 GB estouraram o disco; run #34: 6G ainda
+# encheu em ~54% com cache em 3.97G; o export aqui
 # sobrescreve o CCACHE_MAXSIZE=9G do env do workflow, sem colar YAML)
 # com compressao pra caber (eviction LRU se passar).
 export USE_CCACHE=1
 unset CCACHE_DISABLE || true
-export CCACHE_MAXSIZE=6G
+export CCACHE_MAXSIZE=4G
 export CCACHE_COMPRESS=1
-export CCACHE_COMPRESSLEVEL=1
+export CCACHE_COMPRESSLEVEL=3
 export CCACHE_EXEC="${CCACHE_EXEC:-/usr/bin/ccache}"
 # Run #27 (2026-12-25): morreu no primeiro compile com
 # "ccache: error: Failed to create directory /home/runner/.ccache/tmp:
@@ -620,6 +638,77 @@ echo "mka bacon -j$BUILD_JOBS watchdog ${MKA_TIMEOUT_SECS}s (sync foi -j$SYNC_JO
 # nao executa funcao de shell (exit 127 sem compilar nada). Roda em
 # background no shell atual (fork preserva funcao/ambiente do lunch)
 # e mata o process group inteiro se passar do prazo.
+
+# Poda pos-analise de prebuilts (run #34): source (98G) + out/ +
+# ccache nao cabem nos 146G. Cortar prebuilts ANTES da analise ja
+# quebrou o Soong repetidas vezes (module types/defaults de
+# Android.bp nao compilados), mas DEPOIS que o ninja foi gerado e
+# comecou a rodar, arvore sem nenhuma referencia nos .ninja nao e
+# entrada de regra nenhuma. O podador roda em background, espera o
+# package.ninja (ultimo gerado, depois da analise do Soong e do
+# kati) + 180s (passa a checagem de regeneracao do ninja, que
+# releria Android.bp apagado), e apaga:
+#  - forcados, com evidencia do log da #31 (0 referencias executadas
+#    ate 70%; o resto e link/dex/imagens/OTA): remoteexecution-client
+#    9.1G (so com RBE ligado), abi-dumps 6.5G (so alvo de checagem
+#    de ABI, nao bacon), android-emulator 1.6G (so alvo emulador).
+#    Se alguma regra tardia precisar, falha com arquivo faltando,
+#    ccache bancado, e a proxima run ressincroniza a source.
+#  - genericos prebuilts/*/* e prebuilts/* sem referencia literal
+#    nos .ninja (jdk velho, sdk/repo, vndk velho, misc/tools/
+#    module_sdk/maven_repo nao usados...), protegendo toolchain que
+#    pode ser chamado por caminho implicito (clang, jdk17, sdk
+#    current/tools, build-tools, kernel-build-tools, go).
+#  - out/host/linux-x86/bin/go: arquivos .a do bootstrap do Soong,
+#    so servem pra recompilar o soong_build (ja copiado); se houver
+#    regeneracao, recompila da source.
+# Estimativa: 17-20G liberados no comeco do build, antes do out/
+# crescer. cts/test/frameworks/packages/external ficam: regras de
+# license metadata e copias leem arquivos deles durante o build.
+# --- BEGIN prune ---
+prune_unused_prebuilts() {
+  local waited=0
+  while [ ! -f out/build-rising_a10-package.ninja ] && [ "$waited" -lt 3600 ]; do
+    sleep 10; waited=$((waited + 10))
+  done
+  if [ ! -f out/build-rising_a10-package.ninja ]; then
+    echo "poda pos-analise: package.ninja nao apareceu; nao podando" >&2
+    return 0
+  fi
+  sleep "${PRUNE_AFTER_NINJA_DELAY_SECS:-180}"
+  local ninja_files=() f cand
+  for f in out/soong/build.ninja out/build-*.ninja; do
+    [ -f "$f" ] && ninja_files+=("$f")
+  done
+  [ "${#ninja_files[@]}" -gt 0 ] || return 0
+  echo "== poda pos-analise de prebuilts sem uso no bacon =="
+  df -h . || true
+  for cand in prebuilts/remoteexecution-client prebuilts/abi-dumps \
+              prebuilts/android-emulator out/host/linux-x86/bin/go; do
+    if [ -d "$cand" ]; then
+      echo "podando $cand ($(du -sh "$cand" 2>/dev/null | awk '{print $1}')) forcado pos-analise"
+      rm -rf "$cand"
+    fi
+  done
+  for cand in prebuilts/*/* prebuilts/*; do
+    [ -d "$cand" ] || continue
+    case "$cand" in
+      prebuilts/clang|prebuilts/clang/*|prebuilts/build-tools|\
+      prebuilts/kernel-build-tools|prebuilts/go|prebuilts/go/*|\
+      prebuilts/jdk/jdk17|prebuilts/sdk/current|prebuilts/sdk/tools)
+        continue ;;
+    esac
+    if grep -Fq -- "$cand" "${ninja_files[@]}" 2>/dev/null; then
+      continue
+    fi
+    echo "podando $cand ($(du -sh "$cand" 2>/dev/null | awk '{print $1}')) sem referencia nos .ninja"
+    rm -rf "$cand"
+  done
+  echo "== disco depois da poda pos-analise =="
+  df -h . || true
+}
+# --- END prune ---
+
 # --- BEGIN watchdog ---
 _pid_alive() {
   # kill -0 sozinho nao basta: filho terminado vira zumbi ate o wait
@@ -643,6 +732,7 @@ run_mka_watchdog() {
   "$@" < /dev/null &
   local pid=$!
   local start=$SECONDS
+  local last_log=$SECONDS
   while _pid_alive "$pid"; do
     local elapsed=$((SECONDS - start))
     local free_kb
@@ -676,6 +766,10 @@ run_mka_watchdog() {
       set +m
       return 124
     fi
+    if [ $((SECONDS - last_log)) -ge 600 ]; then
+      last_log=$SECONDS
+      echo "watchdog: ${elapsed}s de mka; $(df -Pk . 2>/dev/null | awk 'NR==2 {printf "livre %.1fG", $4/1048576}'); $(free -m | awk 'NR==2 {printf "RAM livre %dMi", $7} NR==3 {printf ", swap usado %dMi", $3}')"
+    fi
     local remaining=$((timeout_secs - elapsed))
     if [ "$remaining" -gt 5 ]; then sleep 5; else sleep 1; fi
   done
@@ -685,10 +779,14 @@ run_mka_watchdog() {
   return "$rc"
 }
 # --- END watchdog ---
+prune_unused_prebuilts &
+PRUNER_PID=$!
 set +e
 run_mka_watchdog "$MKA_TIMEOUT_SECS" mka bacon -j"$BUILD_JOBS"
 MKA_RC=$?
 set -e
+kill "$PRUNER_PID" 2>/dev/null || true
+wait "$PRUNER_PID" 2>/dev/null || true
 ccache -s 2>/dev/null | head -20 || true
 if [ "$MKA_RC" -eq 124 ]; then
   echo "WATCHDOG: mka passou de ${MKA_TIMEOUT_SECS}s sem fechar; falhando" >&2
@@ -699,6 +797,7 @@ elif [ "$MKA_RC" -eq 125 ]; then
   echo "WATCHDOG DISCO: disco quase cheio; falhando controlado pra" >&2
   echo "salvar ccache e log antes do runner morrer sem espaco." >&2
   df -h . || true
+  du -sh out "$CCACHE_DIR" prebuilts .repo 2>/dev/null || true
   exit 125
 elif [ "$MKA_RC" -ne 0 ]; then
   echo "mka falhou com codigo $MKA_RC (ccache bancado pra proxima run)" >&2
