@@ -84,6 +84,26 @@ JOBS="${JOBS:-2}"
 # crescer mais 2G) e compressao nivel 3. Apagar intermediates do
 # out/ durante o build foi descartado: .o pode ser reusado em outro
 # link da mesma run e o ninja nao recheca saida apagada no meio.
+# Run #35 (2026-12-27): poda pos-analise estreou e matou o build a
+# 30% (43823/142525) em ~20min (ccache hits 52.92%, otimo):
+# license_metadata.pb.go "could not import
+# google.golang.org/protobuf/reflect/protoreflect (file not found)"
+# e idem runtime/protoimpl. Causa: a remocao forcada de
+# out/host/linux-x86/bin/go. O fonte do modulo
+# google.golang.org/protobuf mora em external/golang-protobuf
+# (bootstrap_go_package golang-protobuf-reflect-protoreflect /
+# -runtime-protoimpl, deps do license_metadata_proto em
+# build/soong/compliance), fora da poda; mas os .a compilados
+# desses pacotes vivem em out/host/linux-x86/bin/go/<modulo>/pkg/
+# google.golang.org/protobuf/... e ferramentas host do ninja
+# principal (build_license_metadata e outras blueprint_go_binary/
+# bootstrap_go_package) ainda compilam/linkam contra esses .a
+# DURANTE o build, nao so no bootstrap/analise. Apagar bin/go apos
+# a analise quebra qualquer pacote Go ainda nao compilado.
+# prebuilts/go ja era protegido e nao foi o problema. Correcao:
+# tirar out/host/linux-x86/bin/go da lista forcada (ganho de disco
+# quase todo mantido: os forcados grandes sao remoteexecution-
+# client/abi-dumps/android-emulator, ~17G).
 BUILD_JOBS=2
 MKA_TIMEOUT_SECS=18900
 ARTIFACTS="${ARTIFACTS:-$KIT_DIR/artifacts}"
@@ -659,9 +679,12 @@ echo "mka bacon -j$BUILD_JOBS watchdog ${MKA_TIMEOUT_SECS}s (sync foi -j$SYNC_JO
 #    module_sdk/maven_repo nao usados...), protegendo toolchain que
 #    pode ser chamado por caminho implicito (clang, jdk17, sdk
 #    current/tools, build-tools, kernel-build-tools, go).
-#  - out/host/linux-x86/bin/go: arquivos .a do bootstrap do Soong,
-#    so servem pra recompilar o soong_build (ja copiado); se houver
-#    regeneracao, recompila da source.
+#  NAO podar out/host/linux-x86/bin/go (run #35): os .a dos
+#  bootstrap_go_package ali (ex. golang-protobuf-*, fonte em
+#  external/golang-protobuf) sao entrada de compilacao/link de
+#  ferramentas host (build_license_metadata etc.) durante o ninja
+#  principal, nao so do bootstrap. Apagar = "could not import
+#  google.golang.org/protobuf/... (file not found)".
 # Estimativa: 17-20G liberados no comeco do build, antes do out/
 # crescer. cts/test/frameworks/packages/external ficam: regras de
 # license metadata e copias leem arquivos deles durante o build.
@@ -684,7 +707,7 @@ prune_unused_prebuilts() {
   echo "== poda pos-analise de prebuilts sem uso no bacon =="
   df -h . || true
   for cand in prebuilts/remoteexecution-client prebuilts/abi-dumps \
-              prebuilts/android-emulator out/host/linux-x86/bin/go; do
+              prebuilts/android-emulator; do
     if [ -d "$cand" ]; then
       echo "podando $cand ($(du -sh "$cand" 2>/dev/null | awk '{print $1}')) forcado pos-analise"
       rm -rf "$cand"

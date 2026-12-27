@@ -629,3 +629,53 @@ pode passar da folga nova; ccache de 4G pode dar hit menor e
 exigir outra run; nada prova compilar nem bootar. Push seria so
 `scripts/build.sh` + `README.md`, aguardando aprovacao do Jadson;
 RUN e dele, sem correcao depois do RUN.
+
+## Auditoria run #35 (2026-12-27): poda pos-analise apagou os .a do Go
+
+Print da run #35 (pacote da #34: poda pos-analise + ccache 4G):
+morreu a 30% (43823/142525) em ~20min de build, com ccache hits
+52.92% (49097/92768, cache 3.97/4.00G) -- o cache esta funcionando
+muito bem; o erro foi da poda nova:
+`build/soong/compliance/license_metadata_proto/license_metadata.pb.go`:
+"could not import google.golang.org/protobuf/reflect/protoreflect
+(file not found)" e idem `runtime/protoimpl`.
+
+Causa: nao foi `prebuilts/go` (protegido na poda) nem a source do
+modulo. Na arvore Android 13, `google.golang.org/protobuf` mora em
+`external/golang-protobuf` (bootstrap_go_package
+`golang-protobuf-reflect-protoreflect` e
+`golang-protobuf-runtime-protoimpl`, deps declaradas do
+`license_metadata_proto` em `build/soong/compliance`), fora do
+alcance da poda. O que a poda apagou foi
+`out/host/linux-x86/bin/go`, removido forcado na #34 sob a hipotese
+errada de que os .a ali so serviam pra recompilar o soong_build.
+Na verdade os .a dos bootstrap_go_package
+(`out/host/linux-x86/bin/go/<modulo>/pkg/google.golang.org/protobuf/...`)
+sao entrada de compilacao/link de ferramentas host
+(`build_license_metadata` e outras blueprint_go_binary/
+bootstrap_go_package) DURANTE o ninja principal -- as regras de
+license metadata rodam ao longo do build inteiro. Pacote Go ainda
+nao compilado quando a poda disparou (package.ninja + 180s) perdeu
+os .a das dependencias e o compilador Go nao achou o import.
+
+Correcao em `scripts/build.sh` (sem push, workflow nao muda):
+tirar `out/host/linux-x86/bin/go` da lista forcada do
+`prune_unused_prebuilts`, com o motivo registrado no script pra
+nao voltar. O ganho de disco fica quase todo: os forcados grandes
+continuam (remoteexecution-client 9.1G, abi-dumps 6.5G,
+android-emulator 1.6G) mais os genericos sem referencia nos
+.ninja; bin/go nunca foi medido, mas e ordens de grandeza menor
+que os ~17-20G estimados. `prebuilts/go` e `prebuilts/go/*`
+continuam protegidos no loop generico.
+
+Validacao: `bash -n` OK; podador extraido e testado em estrutura
+falsa com `out/host/linux-x86/bin/go/.../protoreflect.a` presente:
+bin/go mantido, forcados e genericos sem referencia removidos,
+referenciados e protegidos (go/clang/jdk17/sdk) mantidos.
+Incertezas: outra regra tardia ainda pode ler arquivo podado por
+caminho implicito (mesma incerteza da #34; falha com arquivo
+faltando, ccache bancado, proxima run ressincroniza); pico do
+empacotamento continua nunca visto; nada prova compilar nem
+bootar. Push seria so `scripts/build.sh` + `README.md`,
+aguardando aprovacao do Jadson; RUN e dele, sem correcao depois
+do RUN.
