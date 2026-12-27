@@ -52,6 +52,21 @@ JOBS="${JOBS:-2}"
 # intactos. Detalhe pego no teste falso: kill -0 em filho terminado
 # (zumbi ate o wait) retorna sucesso, entao "vivo" se checa pelo
 # estado em /proc, nao so kill -0.
+# Run #33 (2026-12-26): primeira run com ccache de verdade morreu de
+# DISCO CHEIO (No space left on device ate no log do runner). Contas
+# dos logs: pos-sync 23G livres, poda .repo 26G->1.4G libera pra 46G;
+# swap extra de 8 GB do script deixou 38G no inicio do mka (print da
+# #32) e o ccache crescendo ate o teto de 9G espremeu o out/ pra
+# ~29G -- na #31, sem ccache, o out/ tinha 42G e chegou a 70% sem
+# morrer de disco. Correcao de espaco: ccache teto 9G->6G e swap
+# extra do script 8->4 GB (swap total ~10 GiB, igual a #31, mas
+# agora em -j2 com pico de RAM menor): inicio do mka com ~42G livres
+# e teto de ccache de 6G = ~36-39G pro out/, +7-10G de folga vs #33.
+# Nada de cortar prebuilts: remoteexecution-client/abi-dumps/rust
+# grandes, mas cortes assim quebraram a analise do Soong repetidas
+# vezes (auditorias 2026-12-19/#28). E o watchdog ganha guarda de
+# disco: livre <6G, mata o grupo de forma controlada (rc 125) ANTES
+# do runner morrer sem log, deixando espaco pra salvar ccache/log.
 BUILD_JOBS=2
 MKA_TIMEOUT_SECS=18900
 ARTIFACTS="${ARTIFACTS:-$KIT_DIR/artifacts}"
@@ -62,7 +77,8 @@ mkdir -p "$WORKDIR" "$ARTIFACTS"
 cd "$WORKDIR"
 
 # Libera disco extra do runner (toolcaches que nao usamos)
-sudo rm -rf /opt/hostedtoolcache /usr/local/share/powershell /usr/share/swift /usr/local/.ghcup /opt/az /opt/google/chrome /opt/microsoft /usr/lib/jvm /usr/share/gradle /usr/local/julia* /usr/share/miniconda /home/runner/.rustup /home/runner/.cargo /usr/local/lib/node_modules 2>/dev/null || true
+sudo apt-get clean 2>/dev/null || true
+sudo rm -rf /var/cache/apt/archives/*.deb /opt/hostedtoolcache /usr/local/share/powershell /usr/share/swift /usr/local/.ghcup /opt/az /opt/google/chrome /opt/microsoft /usr/lib/jvm /usr/share/gradle /usr/local/julia* /usr/share/miniconda /home/runner/.rustup /home/runner/.cargo /usr/local/lib/node_modules 2>/dev/null || true
 echo "== disco/memoria antes =="
 df -h . || true
 free -h || true
@@ -323,11 +339,13 @@ echo "kernel Eureka R15_rom + exynos7885-a10_defconfig presentes"
 # da #27 abaixo) e actions/cache persistindo ~/.ccache entre runs, a
 # compilacao que nao cabe em 6h se divide em duas runs. Sem o cache do
 # workflow, ccache frio so adiciona overhead: o YAML novo e parte do
-# pacote. Limite de cache do GitHub: 10 GB/repo; teto do ccache em 9G
+# pacote. Limite de cache do GitHub: 10 GB/repo; teto do ccache em
+# 6G (run #33: 9G + swap 8 GB estouraram o disco; o export aqui
+# sobrescreve o CCACHE_MAXSIZE=9G do env do workflow, sem colar YAML)
 # com compressao pra caber (eviction LRU se passar).
 export USE_CCACHE=1
 unset CCACHE_DISABLE || true
-export CCACHE_MAXSIZE=9G
+export CCACHE_MAXSIZE=6G
 export CCACHE_COMPRESS=1
 export CCACHE_COMPRESSLEVEL=1
 export CCACHE_EXEC="${CCACHE_EXEC:-/usr/bin/ccache}"
@@ -569,12 +587,12 @@ else
 fi
 lunch "rising_a10-${VARIANT}"
 prune_repo_objects
-# Swap extra de 8 GB (workflow ja cria 4 GB em /mnt/swapfile2; total
-# 12 GB extras, swap total ~14 GiB com o de fabrica do runner). Run
-# #31 morreu calado a 70% mesmo com 10 GiB de swap total em -j3; em
-# -j2 com mais swap o pico tem mais folga antes do OOM kill (risco:
-# thrashing deixa lento, mas lento com cache bancado > morto sem nada). Criado aqui, depois da poda
-# (disco livre ~46 GB na #29/#30; custa 4 GB do out/) e antes do mka,
+# Swap extra de 4 GB (workflow ja cria 4 GB em /mnt/swapfile2; total
+# 8 GB extras, swap total ~10 GiB com o de fabrica do runner, igual
+# a #31). Na #33 eram 8 GB aqui e o disco estourou: swap maior rouba
+# do out/. Em -j2 o pico de RAM e menor que o -j3 que morreu calado
+# a 70% na #31. Criado aqui, depois da poda
+# (disco livre ~46 GB na #29/#30) e antes do mka,
 # que e onde o pico de RAM acontece. No script, nao no workflow: o
 # conector do GitHub nao escreve .github/workflows e o Jadson nao
 # precisa colar YAML novo pra isso valer no push. Fail-soft: swap e
@@ -584,11 +602,11 @@ if grep -q '/mnt/swapfile3' /proc/swaps 2>/dev/null; then
   echo "swap extra /mnt/swapfile3 ja ativo"
 elif [ "$(df -Pk . | awk 'NR==2 {print $4}')" -lt 20971520 ]; then
   echo "AVISO: disco livre <20 GB apos poda; swap extra nao criado" >&2
-elif sudo fallocate -l 8G /mnt/swapfile3 2>/dev/null \
-     || sudo dd if=/dev/zero of=/mnt/swapfile3 bs=1M count=8192 status=none; then
+elif sudo fallocate -l 4G /mnt/swapfile3 2>/dev/null \
+     || sudo dd if=/dev/zero of=/mnt/swapfile3 bs=1M count=4096 status=none; then
   sudo chmod 600 /mnt/swapfile3
   if sudo mkswap /mnt/swapfile3 >/dev/null && sudo swapon /mnt/swapfile3; then
-    echo "swap extra de 8 GB ativo em /mnt/swapfile3 (total extra: 12 GB)"
+    echo "swap extra de 4 GB ativo em /mnt/swapfile3 (total extra: 8 GB)"
   else
     echo "AVISO: mkswap/swapon do swap extra falhou; seguindo sem ele" >&2
   fi
@@ -616,6 +634,7 @@ _pid_alive() {
 run_mka_watchdog() {
   local timeout_secs="$1"; shift
   local grace_secs="${MKA_WATCHDOG_GRACE_SECS:-60}"
+  local disk_min_kb="${MKA_DISK_MIN_KB:-6291456}"
   # set -m: job em background ganha process group proprio, pra matar
   # a arvore (soong/ninja/clang) sem matar este script. stdin de
   # /dev/null: grupo em background lendo terminal levaria SIGTTIN
@@ -626,6 +645,22 @@ run_mka_watchdog() {
   local start=$SECONDS
   while _pid_alive "$pid"; do
     local elapsed=$((SECONDS - start))
+    local free_kb
+    free_kb="$(df -Pk . 2>/dev/null | awk 'NR==2 {print $4}')"
+    if [ -n "$free_kb" ] && [ "$free_kb" -lt "$disk_min_kb" ]; then
+      echo "WATCHDOG DISCO: livre ${free_kb}KB < ${disk_min_kb}KB; TERM no grupo $pid" >&2
+      kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
+      local grace_start=$SECONDS
+      while _pid_alive "$pid" && [ $((SECONDS - grace_start)) -lt "$grace_secs" ]; do
+        sleep 1
+      done
+      if _pid_alive "$pid"; then
+        kill -KILL -- "-$pid" 2>/dev/null || kill -KILL "$pid" 2>/dev/null || true
+      fi
+      wait "$pid" 2>/dev/null
+      set +m
+      return 125
+    fi
     if [ "$elapsed" -ge "$timeout_secs" ]; then
       echo "WATCHDOG: mka passou de ${timeout_secs}s; TERM no grupo $pid" >&2
       kill -TERM -- "-$pid" 2>/dev/null || kill -TERM "$pid" 2>/dev/null || true
@@ -660,6 +695,11 @@ if [ "$MKA_RC" -eq 124 ]; then
   echo "controlado antes do teto de 6h pra salvar ccache e log." >&2
   echo "Proxima run reaproveita o cache e compila so o resto." >&2
   exit 124
+elif [ "$MKA_RC" -eq 125 ]; then
+  echo "WATCHDOG DISCO: disco quase cheio; falhando controlado pra" >&2
+  echo "salvar ccache e log antes do runner morrer sem espaco." >&2
+  df -h . || true
+  exit 125
 elif [ "$MKA_RC" -ne 0 ]; then
   echo "mka falhou com codigo $MKA_RC (ccache bancado pra proxima run)" >&2
   exit "$MKA_RC"

@@ -519,3 +519,51 @@ testado de verdade (so no falso); deteccao de fim atrasa ate 5s
 e a proxima. Push seria so `scripts/build.sh` + `README.md`,
 aguardando aprovacao do Jadson; RUN e dele, sem correcao depois
 do RUN.
+
+## Auditoria run #33 (2026-12-26): disco cheio com ccache
+
+Primeira run com ccache de verdade (watchdog corrigido da #32):
+morreu de disco cheio -- `No space left on device` ate no log do
+runner (`Worker_20261226-192248-utc.log`), sem log completo ainda.
+Contas dos logs anteriores: runner 146G, 121G livres no inicio;
+pos-sync 23G livres (source ~98G: prebuilts 50G, .repo 26G,
+external 11G); poda do .repo (26G -> 1.4G) libera pra 46G livres.
+Na #31 (sem ccache, swap extra do script 4 GB) o mka comecou com
+42G livres e chegou a 70% sem morrer de disco. Na #32/#33 o swap
+extra do script subiu pra 8 GB (38G livres no inicio do mka) e o
+ccache crescendo ate o teto de 9G espremeu o out/ pra ~29G; out/
+alem dos 70% + imagens/empacotamento estouraram. Nao da pra provar
+em que % morreu sem o log, mas a soma fecha: 38 - 9 = 29G pro out/
+contra 42G na #31.
+
+Correcao de espaco em `scripts/build.sh` (sem push, workflow nao
+muda -- o export do script sobrescreve o `CCACHE_MAXSIZE=9G` do env
+do workflow):
+
+1. Teto do ccache 9G -> 6G (limite do GitHub e 10 GB/repo; 6G
+   ainda banca a maior parte dos objetos, com eviction LRU do
+   resto -- hit parcial ja era a incerteza da #31).
+2. Swap extra do script 8 -> 4 GB (swap total ~10 GiB, igual a
+   #31, mas agora em -j2 com pico de RAM menor que o -j3 que
+   morreu calado a 70%). Inicio do mka volta a ~42G livres, e com
+   teto de ccache de 6G sobram ~36-39G pro out/: +7-10G de folga
+   contra a #33.
+3. Watchdog ganha guarda de disco: livre <6G, TERM/KILL no grupo
+   e rc 125 controlado, deixando espaco pra salvar ccache e subir
+   log em vez de o runner morrer sem log nenhum.
+4. `apt-get clean` na limpeza inicial (seguro, provado).
+   Prebuilts grandes (remoteexecution-client 9.1G, abi-dumps
+   6.5G, rust 6.5G) NAO foram cortados: cortes assim quebraram a
+   analise do Soong repetidas vezes (2026-12-19, auditoria #28).
+
+Validacao: `bash -n` OK; watchdog extraido e testado com funcao
+falsa: sucesso rc 0, guarda de disco com limiar forcado mata a
+funcao travada e retorna rc 125. Incertezas: sem o log da #33 nao
+se sabe em que %/fase o disco estourou (pode ter sido no
+empacotamento, pico maior que o da compilacao); 36-39G pro out/
+pode ainda nao bastar pro pico final com imagens + OTA +
+target-files coexistindo; ccache de 6G pode dar hit parcial e
+exigir uma 3a run; swap menor pode voltar o OOM no link/dex em
+-j2. Nada prova compilar nem bootar. Push seria so
+`scripts/build.sh` + `README.md`, aguardando aprovacao do Jadson;
+RUN e dele, sem correcao depois do RUN.
