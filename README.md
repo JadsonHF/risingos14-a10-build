@@ -679,3 +679,68 @@ empacotamento continua nunca visto; nada prova compilar nem
 bootar. Push seria so `scripts/build.sh` + `README.md`,
 aguardando aprovacao do Jadson; RUN e dele, sem correcao depois
 do RUN.
+
+## Auditoria run #36 (2026-12-27): poda liberou 22G, out/ cresceu mais
+
+Print da run #36 (pacote da #35): guarda de disco parou controlado
+(rc 125, 6.0G livres, 140G/146G), com `out/` 56G, `prebuilts` 28G,
+ccache 3.3G (hits cumulativos 66.77%; hits novos da run ~86%:
+56673 hits novos contra 8979 misses novos), `.repo` 1.4G. Ou seja:
+a poda pos-analise liberou mais que os 17-20G estimados
+(prebuilts 50G pos-sync -> 28G), mas o `out/` chegou a 56G antes
+do fim e o pico de empacotamento (imagens + target-files + OTA
+coexistindo) ainda nem chegou. Tempo nao e mais o problema com
+86% de hits novos; so disco. Contas: base do runner ~26G + source
+pos-poda (~50G: prebuilts 28G + external 11G + resto) + out/ 56G +
+ccache 3.3G + swap 8G ~= 143G, fecha com os 140G usados/6G livres.
+
+Correcao empacotada em `scripts/build.sh` (sem push, workflow nao
+muda):
+
+1. Poda pos-analise mais fina: `prebuilts` em profundidade 4/3/2/1
+   (antes so 2/1, entao gradle-plugin 3.9G, maven_repo, misc,
+   module_sdk, vndk e tools mantinham a arvore inteira por uma
+   unica referencia nos .ninja). Referencias extraidas dos .ninja
+   uma unica vez (grep por candidato competiria com o build).
+   Toolchain com caminho implicito protegido inteiro: clang, jdk,
+   go, rust (206 chamadas rustc no log da #31, sysroot implicito),
+   sdk current/tools, build-tools, kernel-build-tools, gcc, ndk.
+   Estimativa: 4-8G a mais (gradle-plugin e o maior alvo; log da
+   #31 so mostra license metadata + deps jar dele).
+2. `external/*` sem referencia nos .ninja e `cts`/`test`/
+   `platform_testing` inteiros pos-analise (cts 1.7G + test 358M;
+   log da #31: so referencias de parse de Android.mk, nada
+   executado no bacon). External so em profundidade 2: subdir
+   pode ser header alcancado via `-I` do projeto pai. Estimativa:
+   3-6G.
+3. `out/target/product/a10/symbols/` (copias unstripped pra
+   debug/tombstone; nao entram no zip do bacon nem no
+   target-files) apagado em loop pelo podador, so sob pressao de
+   disco (<12G livres) e so arquivo com >10min. Tamanho nunca
+   medido; estimativa 3-8G ao longo da run.
+4. Diagnostico: `du` detalhado pre/pos-poda e na parada por disco
+   (`out/*`, `out/target/product/a10/*`, `prebuilts/*`), pra
+   proxima auditoria ter os numeros que faltaram nesta (a % exata
+   da parada e o breakdown dos 28G de prebuilts nao aparecem no
+   print).
+
+Avaliado e nao aplicado: `WITH_DEXPREOPT=false`/boot-img-only
+(economia estimada 0.5-1.5G, piora primeira subida e uso de apps
+no A10 de 2GB, que e o criterio do Jadson); reduzir swap do
+script (libera 2-4G, mas pico de RAM de link/dex em -j2 nao foi
+medido e OOM ja matou runs); apagar .o de intermediates por idade
+(link pronto pode esperar horas na fila do -j2; .o apagado =
+arquivo faltando no link); trocar flag de debug `-g` (invalida
+os 86% de hits do ccache e o tempo volta a nao caber).
+
+Validacao: `bash -n` OK; podador extraido e testado em estrutura
+falsa (referenciados e protegidos mantidos, forcados/finos sem
+referencia removidos, external usado mantido). Incertezas: regra
+tardia lendo arquivo podado por caminho implicito continua
+possivel (falha com arquivo faltando, ccache bancado, proxima
+run ressincroniza); tamanho real de symbols/ e do ganho fino so
+o proximo log mostra; pico de empacotamento continua nunca
+visto e pode passar da folga nova; nada prova compilar nem
+bootar. Push seria so `scripts/build.sh` + `README.md`,
+aguardando aprovacao do Jadson; RUN e dele, sem correcao depois
+do RUN.

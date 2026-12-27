@@ -48,7 +48,27 @@ JOBS="${JOBS:-2}"
 # mka em background (fork do shell atual, funcao e ambiente
 # preservados) com set -m pra ganhar process group proprio; estourou
 # o prazo, TERM no grupo inteiro (soong/ninja/clang), 60s de graca,
-# KILL no grupo, rc 124 igual ao timeout. ccache/BUILD_JOBS=2/swap
+# KILL no grupo, rc 124 igual ao timeout. ccache/# Run #36 (2026-12-27): guarda de disco parou controlado (rc 125,
+# 6.0G livres) com out/ 56G, prebuilts 28G, ccache 3.3G, .repo 1.4G.
+# A poda pos-analise liberou MAIS que o estimado (prebuilts 50G->28G,
+# ~22G), mas o out/ cresceu mais: source pos-poda ~50G + out/ 56G +
+# ccache/swap/base do runner nao cabem em 146G, e o pico de
+# empacotamento (imagens+target-files+OTA) ainda nem chegou. Hits
+# novos da run ~86% (cumulativo 66.77%): tempo nao e mais o problema,
+# so disco. Correcao: (1) poda pos-analise mais fina -- prebuilts em
+# profundidade 4/3/2/1 (gradle-plugin 3.9G, maven_repo, misc,
+# module_sdk, vndk, tools so mantinham a arvore inteira por uma
+# referencia), protegendo toolchain com caminho implicito (clang,
+# jdk, go, rust, sdk current/tools, build-tools, kernel-build-tools,
+# gcc, ndk); (2) external/* sem referencia e cts/test/platform_testing
+# inteiros pos-analise (log da #31: so referencias de parse de
+# Android.mk, nada executado no bacon); (3) symbols/ (copias
+# unstripped, nao entram no zip bacon/target-files) apagado em loop
+# so sob pressao de disco (<12G livres, arquivos >10min); (4)
+# diagnostico du detalhado pra proxima auditoria nao chutar.
+# WITH_DEXPREOPT avaliado e NAO aplicado: economia estimada
+# ~0.5-1.5G e piora primeira subida/uso no A10 de 2GB.
+BUILD_JOBS=2/swap
 # intactos. Detalhe pego no teste falso: kill -0 em filho terminado
 # (zumbi ate o wait) retorna sucesso, entao "vivo" se checa pelo
 # estado em /proc, nao so kill -0.
@@ -689,6 +709,19 @@ echo "mka bacon -j$BUILD_JOBS watchdog ${MKA_TIMEOUT_SECS}s (sync foi -j$SYNC_JO
 # crescer. cts/test/frameworks/packages/external ficam: regras de
 # license metadata e copias leem arquivos deles durante o build.
 # --- BEGIN prune ---
+prune_protected() {
+  case "$1" in
+    prebuilts/clang|prebuilts/clang/*|prebuilts/build-tools|\
+    prebuilts/build-tools/*|prebuilts/kernel-build-tools|\
+    prebuilts/kernel-build-tools/*|prebuilts/go|prebuilts/go/*|\
+    prebuilts/rust|prebuilts/rust/*|prebuilts/jdk|prebuilts/jdk/*|\
+    prebuilts/gcc|prebuilts/gcc/*|prebuilts/ndk|prebuilts/ndk/*|\
+    prebuilts/sdk/current|prebuilts/sdk/current/*|\
+    prebuilts/sdk/tools|prebuilts/sdk/tools/*)
+      return 0 ;;
+  esac
+  return 1
+}
 prune_unused_prebuilts() {
   local waited=0
   while [ ! -f out/build-rising_a10-package.ninja ] && [ "$waited" -lt 3600 ]; do
@@ -704,24 +737,48 @@ prune_unused_prebuilts() {
     [ -f "$f" ] && ninja_files+=("$f")
   done
   [ "${#ninja_files[@]}" -gt 0 ] || return 0
+  # Referencias extraidas uma vez: grep por candidato nos .ninja
+  # (centenas de MB) competiria com o build em -j2.
+  local refs_file
+  refs_file="$(mktemp)"
+  grep -hoE '(prebuilts|external)/[^[:space:]]+' "${ninja_files[@]}" \
+    2>/dev/null | sort -u > "$refs_file" || true
+  if [ ! -s "$refs_file" ]; then
+    echo "poda pos-analise: nenhuma referencia extraida; nao podando" >&2
+    rm -f "$refs_file"
+    return 0
+  fi
   echo "== poda pos-analise de prebuilts sem uso no bacon =="
   df -h . || true
+  du -sh prebuilts/*/* external/* 2>/dev/null | sort -rh | head -30 || true
   for cand in prebuilts/remoteexecution-client prebuilts/abi-dumps \
-              prebuilts/android-emulator; do
+              prebuilts/android-emulator cts test platform_testing; do
     if [ -d "$cand" ]; then
       echo "podando $cand ($(du -sh "$cand" 2>/dev/null | awk '{print $1}')) forcado pos-analise"
       rm -rf "$cand"
     fi
   done
-  for cand in prebuilts/*/* prebuilts/*; do
+  # Profundidade maior primeiro: referencia a arquivo dentro da
+  # arvore mantem os ancestrais (prefixo literal), mas irmaos sem
+  # referencia saem (gradle-plugin/maven_repo/misc/module_sdk...).
+  # Toolchain com caminho implicito fica protegido inteiro
+  # (prune_protected); external so em profundidade 2 (projeto
+  # inteiro sem referencia; subdir pode ser header via -I do pai).
+  local depth
+  for depth in 4 3 2 1; do
+    for cand in $(printf 'prebuilts'; printf '/*%.0s' $(seq 1 "$depth")); do
+      [ -d "$cand" ] || continue
+      prune_protected "$cand" && continue
+      if grep -Fq -- "$cand" "$refs_file" 2>/dev/null; then
+        continue
+      fi
+      echo "podando $cand ($(du -sh "$cand" 2>/dev/null | awk '{print $1}')) sem referencia nos .ninja"
+      rm -rf "$cand"
+    done
+  done
+  for cand in external/*; do
     [ -d "$cand" ] || continue
-    case "$cand" in
-      prebuilts/clang|prebuilts/clang/*|prebuilts/build-tools|\
-      prebuilts/kernel-build-tools|prebuilts/go|prebuilts/go/*|\
-      prebuilts/jdk/jdk17|prebuilts/sdk/current|prebuilts/sdk/tools)
-        continue ;;
-    esac
-    if grep -Fq -- "$cand" "${ninja_files[@]}" 2>/dev/null; then
+    if grep -Fq -- "$cand" "$refs_file" 2>/dev/null; then
       continue
     fi
     echo "podando $cand ($(du -sh "$cand" 2>/dev/null | awk '{print $1}')) sem referencia nos .ninja"
@@ -729,6 +786,25 @@ prune_unused_prebuilts() {
   done
   echo "== disco depois da poda pos-analise =="
   df -h . || true
+  du -sh prebuilts external 2>/dev/null || true
+  du -sh prebuilts/* 2>/dev/null | sort -rh | head -15 || true
+  rm -f "$refs_file"
+  # symbols/: copias unstripped pra debug/tombstone, nao entram no
+  # zip do bacon nem no target-files. So apaga sob pressao de disco
+  # e arquivo com >10min (strip em andamento nao e tocado); ninja
+  # nao recheca saida apagada no meio da run.
+  while true; do
+    sleep "${SYMBOLS_PRUNE_INTERVAL_SECS:-120}"
+    local free_kb
+    free_kb="$(df -Pk . 2>/dev/null | awk 'NR==2 {print $4}')"
+    if [ -n "$free_kb" ] && [ "$free_kb" -lt 12582912 ] \
+       && [ -d out/target/product/a10/symbols ]; then
+      echo "poda symbols sob pressao: livre ${free_kb}KB; symbols=$(du -sh out/target/product/a10/symbols 2>/dev/null | awk '{print $1}')"
+      find out/target/product/a10/symbols -type f -mmin +10 -delete 2>/dev/null || true
+      find out/target/product/a10/symbols -depth -type d -empty -delete 2>/dev/null || true
+      df -h . || true
+    fi
+  done
 }
 # --- END prune ---
 
@@ -821,6 +897,7 @@ elif [ "$MKA_RC" -eq 125 ]; then
   echo "salvar ccache e log antes do runner morrer sem espaco." >&2
   df -h . || true
   du -sh out "$CCACHE_DIR" prebuilts .repo 2>/dev/null || true
+  du -sh out/* out/target/product/a10/* prebuilts/* 2>/dev/null | sort -rh | head -25 || true
   exit 125
 elif [ "$MKA_RC" -ne 0 ]; then
   echo "mka falhou com codigo $MKA_RC (ccache bancado pra proxima run)" >&2
