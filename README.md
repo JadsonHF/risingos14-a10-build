@@ -794,3 +794,64 @@ proximo log mostra; pico de empacotamento continua nunca visto;
 nada prova compilar nem bootar. Push seria so
 `scripts/build.sh` + `README.md`, aguardando aprovacao do Jadson;
 RUN e dele, sem correcao depois do RUN.
+
+## Auditoria run #38 (2026-12-28): 81%, guarda de disco de novo
+
+Relato do Jadson: erro de espaco em 81% — recorde (a #31 tinha
+70%). Sem log ainda. Contas com os numeros conhecidos: pos-poda
+na #37 eram 53G livres de 146G, com prebuilts retidos 29G (rust
+6.5, sdk 3.6, gradle-plugin 3.5, clang 3.5, jdk 2.9, misc 2.6,
+module_sdk 1.5, tools 1.3, runtime 974M, gcc 785M, vndk 641M,
+go 593M) e external 11G (a poda de external quase nada liberou:
+quase todo filho e referenciado). A #38 consumiu ~46G ate a
+guarda parar (<6G livres), faltando 19% + empacotamento
+(imagens + target-files + OTA coexistindo, pico nunca visto).
+Ou seja: precisa de pelo menos mais alguns GB na margem, e o
+pico final pode pedir bem mais que isso.
+
+Correcao conservadora em `scripts/build.sh` (sem push, workflow
+nao muda), sem arvore inteira e sem forcado novo:
+
+1. `symbols/` mais cedo e mais apertado: limiar 12G -> 20G
+   livres, idade minima 10 -> 2min, intervalo 120 -> 60s. Na
+   fase final de link muitos symbols nascem em minutos e ficavam
+   retidos pelo `>10min` justamente quando o disco aperta.
+2. Teto do ccache 4G -> 3G com `ccache -c` apos o `-M` (sem
+   cleanup o teto novo nao libera o cache restaurado de 3.54G).
+   Libera ~0.5G ja e impede crescer mais ~0.5G. Miss so
+   recompila; custo e hit um pouco menor se esta run falhar.
+3. Poda filho-direto-sem-referencia (mesmo crivo de
+   external/cts/test, que passou ate 81% sem arquivo faltando)
+   estendida pra frameworks/packages/system/hardware/vendor/
+   device/art/bionic/libcore/toolchain/build/kernel, e
+   prebuilts em profundidade 5 (antes 4). Filho referenciado
+   fica inteiro — ex. `packages/apps` inteiro fica porque
+   Settings e referenciado, entao o ganho em packages e
+   limitado por desenho. Estimativa conjunta 1.5-6G, nao medido
+   (log da #37 so tem du de packages 2.2G, frameworks 1.6G,
+   vendor 769M pos-sync; resto sem du).
+4. Coleta com `mv` em vez de `cp` do zip (mesmo disco; duplicar
+   ~1.5-2G na coleta pode falhar depois do build fechar) e
+   limpeza inicial extra do runner (codeql/vcpkg/.dotnet/apt
+   lists, ganho nao medido).
+5. Diagnostico na parada por disco ampliado: intermediates,
+   host, obj, symbols e as arvores de source retidas.
+
+Avaliado e nao aplicado: cortar o swap extra do script (4 GB)
+— na #37 o swap usado bateu 7Gi durante a analise do Soong com
+total de 10Gi; cortar arrisca OOM/thrashing na analise e no
+link/dex final, cujo pico de RAM nao foi visto. Baixar a guarda
+de 6G tambem nao: ela protege o save do ccache e o log.
+
+Validacao: `bash -n` OK; podador extraido e testado em estrutura
+falsa com referencias as arvores novas: referenciados e
+protegidos mantidos, filhos sem referencia podados, profundidade
+5 podando irmao fundo sem referencia. Estimativa total do
+pacote: ~3-10G na margem — pode nao bastar pro pico de
+empacotamento. O que falta pra decidir um corte maior com
+evidencia e o log da #38, especificamente o `du` da parada por
+disco (`out/*`, `out/target/product/a10/*` com obj/symbols,
+prebuilts retidos) e a %/acao exata da parada: e ele que mostra
+onde os ~46G foram e qual e o maior alvo seguro restante.
+Push seria so `scripts/build.sh` + `README.md`, aguardando
+aprovacao do Jadson; RUN e dele, sem correcao depois do RUN.

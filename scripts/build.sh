@@ -135,7 +135,7 @@ cd "$WORKDIR"
 
 # Libera disco extra do runner (toolcaches que nao usamos)
 sudo apt-get clean 2>/dev/null || true
-sudo rm -rf /var/cache/apt/archives/*.deb /opt/hostedtoolcache /usr/local/share/powershell /usr/share/swift /usr/local/.ghcup /opt/az /opt/google/chrome /opt/microsoft /usr/lib/jvm /usr/share/gradle /usr/local/julia* /usr/share/miniconda /home/runner/.rustup /home/runner/.cargo /usr/local/lib/node_modules 2>/dev/null || true
+sudo rm -rf /var/cache/apt/archives/*.deb /opt/hostedtoolcache /usr/local/share/powershell /usr/share/swift /usr/local/.ghcup /opt/az /opt/google/chrome /opt/microsoft /usr/lib/jvm /usr/share/gradle /usr/local/julia* /usr/share/miniconda /home/runner/.rustup /home/runner/.cargo /usr/local/lib/node_modules /opt/codeql /usr/local/share/vcpkg /home/runner/.dotnet /var/lib/apt/lists/* 2>/dev/null || true
 echo "== disco/memoria antes =="
 df -h . || true
 free -h || true
@@ -403,7 +403,7 @@ echo "kernel Eureka R15_rom + exynos7885-a10_defconfig presentes"
 # com compressao pra caber (eviction LRU se passar).
 export USE_CCACHE=1
 unset CCACHE_DISABLE || true
-export CCACHE_MAXSIZE=4G
+export CCACHE_MAXSIZE=3G
 export CCACHE_COMPRESS=1
 export CCACHE_COMPRESSLEVEL=3
 export CCACHE_EXEC="${CCACHE_EXEC:-/usr/bin/ccache}"
@@ -437,6 +437,13 @@ mkdir -p "$CCACHE_DIR/tmp"
 test -d "$CCACHE_DIR/tmp"
 echo "CCACHE_DIR=$CCACHE_DIR (diretorio valido, tmp ok; ccache LIGADO, max $CCACHE_MAXSIZE)"
 ccache -M "$CCACHE_MAXSIZE" >/dev/null 2>&1 || true
+# Run #38: teto 4G->3G. O cache restaurado tinha 3.54G; sem cleanup
+# o teto novo so limita crescimento futuro e nao libera nada agora.
+# -c apaga os menos recentes ate caber no teto (~0.5G liberado ja,
+# +1G de teto que nao cresce). Correcao nao depende de cache: miss
+# so recompila. Custo honesto: se esta run falhar, a proxima tem
+# hit um pouco menor.
+ccache -c >/dev/null 2>&1 || true
 ccache -s 2>/dev/null | head -20 || true
 # O binario TEM que continuar existindo: apagar /usr/bin/ccache
 # quebrou uma run em 0% (build chama o caminho absoluto). So confere.
@@ -727,6 +734,25 @@ echo "mka bacon -j$BUILD_JOBS watchdog ${MKA_TIMEOUT_SECS}s (sync foi -j$SYNC_JO
 # casa por prefixo e fica; podar mais fundo apagaria header
 # dentro de um -I referenciado. Ganho quase todo mantido: cts
 # 1.7G + test 358M, e so os filhos referenciados ficam.
+# Run #38 (2026-12-28): 81% e guarda de disco parou (recorde;
+# #31 tinha 70%). Sem log ainda, so o relato. Contas conhecidas:
+# pos-poda na #37 eram 53G livres (prebuilts retidos 29G: rust
+# 6.5, sdk 3.6, gradle-plugin 3.5, clang 3.5, jdk 2.9, misc 2.6,
+# module_sdk 1.5, tools 1.3; external 11G quase nada podado);
+# a #38 consumiu ~46G ate a guarda (<6G) faltando 19% +
+# empacotamento (pico nunca visto). Pacote conservador, sem
+# arvore inteira nem forcado novo: (1) symbols mais cedo
+# (20G/2min/60s); (2) ccache teto 4G->3G com cleanup (~1G);
+# (3) poda filho-direto-sem-referencia estendida pras outras
+# arvores de source + prebuilts profundidade 5 (estimativa
+# conjunta 1.5-6G, nao medido); (4) mv do zip na coleta.
+# Swap NAO cortado: na #37 o swap usado bateu 7Gi durante a
+# analise do Soong (total 10Gi); cortar o extra do script
+# arrisca OOM/thrashing na analise e no link/dex final, cujo
+# pico de RAM ainda nao foi visto. Estimativa total do pacote:
+# ~3-10G na margem. Se nao bastar, o log da #38 (du da parada:
+# out/*, product/*, symbols, intermediates) e o que decide o
+# proximo corte com evidencia.
 # --- BEGIN prune ---
 prune_protected() {
   case "$1" in
@@ -760,7 +786,7 @@ prune_unused_prebuilts() {
   # (centenas de MB) competiria com o build em -j2.
   local refs_file
   refs_file="$(mktemp)"
-  grep -hoE '(prebuilts|external|cts|test|platform_testing)/[^[:space:]]+' "${ninja_files[@]}" \
+  grep -hoE '(prebuilts|external|cts|test|platform_testing|frameworks|packages|system|hardware|vendor|device|art|bionic|libcore|toolchain|build|kernel)/[^[:space:]]+' "${ninja_files[@]}" \
     2>/dev/null | sort -u > "$refs_file" || true
   if [ ! -s "$refs_file" ]; then
     echo "poda pos-analise: nenhuma referencia extraida; nao podando" >&2
@@ -770,6 +796,8 @@ prune_unused_prebuilts() {
   echo "== poda pos-analise de prebuilts sem uso no bacon =="
   df -h . || true
   du -sh prebuilts/*/* external/* 2>/dev/null | sort -rh | head -30 || true
+  du -sh frameworks packages system hardware vendor device art bionic \
+    libcore toolchain build kernel 2>/dev/null || true
   # cts/test/platform_testing NAO sao forcados (run #37): test/
   # tem header/lib usados pelo bacon (libvts_vintf_test_common).
   for cand in prebuilts/remoteexecution-client prebuilts/abi-dumps \
@@ -786,7 +814,7 @@ prune_unused_prebuilts() {
   # (prune_protected); external so em profundidade 2 (projeto
   # inteiro sem referencia; subdir pode ser header via -I do pai).
   local depth
-  for depth in 4 3 2 1; do
+  for depth in 5 4 3 2 1; do
     for cand in $(printf 'prebuilts'; printf '/*%.0s' $(seq 1 "$depth")); do
       [ -d "$cand" ] || continue
       prune_protected "$cand" && continue
@@ -800,7 +828,22 @@ prune_unused_prebuilts() {
   # external e cts/test/platform_testing so em filho direto:
   # subdir pode ser header alcancado via -I do pai (run #37:
   # test/vts-testcase/.../libvts_vintf_test_common/include).
-  for cand in external/* cts/* test/* platform_testing/*; do
+  # Run #38 (81%, recorde, guarda de disco parou): mesmo crivo
+  # filho-direto-sem-referencia estendido pras outras arvores de
+  # source (frameworks/packages/system/hardware/vendor/device/
+  # art/bionic/libcore/toolchain/build/kernel). Filho referenciado
+  # fica inteiro (ancestral de referencia casa por prefixo); so sai
+  # filho sem nenhuma referencia literal nos .ninja, ex. app nao
+  # incluido no produto, HAL de outro aparelho, device de outro
+  # modelo. Nada de arvore inteira nem forcado novo. Ganho nao
+  # medido (packages 2.2G + frameworks 1.6G + vendor 0.77G pos-sync
+  # na #37, resto sem du no log): estimativa 1-4G. Risco e o de
+  # sempre: leitura por caminho implicito fora dos .ninja falha
+  # com arquivo faltando, ccache bancado, proxima run ressincroniza.
+  for cand in external/* cts/* test/* platform_testing/* \
+              frameworks/* packages/* system/* hardware/* vendor/* \
+              device/* art/* bionic/* libcore/* toolchain/* build/* \
+              kernel/*; do
     [ -d "$cand" ] || continue
     if grep -Fq -- "$cand" "$refs_file" 2>/dev/null; then
       continue
@@ -810,21 +853,28 @@ prune_unused_prebuilts() {
   done
   echo "== disco depois da poda pos-analise =="
   df -h . || true
-  du -sh prebuilts external cts test platform_testing 2>/dev/null || true
+  du -sh prebuilts external cts test platform_testing frameworks \
+    packages system hardware vendor device art bionic libcore \
+    toolchain build kernel 2>/dev/null || true
   du -sh prebuilts/* 2>/dev/null | sort -rh | head -15 || true
   rm -f "$refs_file"
   # symbols/: copias unstripped pra debug/tombstone, nao entram no
   # zip do bacon nem no target-files. So apaga sob pressao de disco
-  # e arquivo com >10min (strip em andamento nao e tocado); ninja
-  # nao recheca saida apagada no meio da run.
+  # e arquivo com >2min (strip em andamento nao e tocado: arquivo
+  # sendo escrito tem mtime atual); ninja nao recheca saida apagada
+  # no meio da run. Run #38: limiar 12G->20G, idade 10->2min,
+  # intervalo 120->60s. Na fase final de link muitos symbols nascem
+  # em minutos; com >10min eles ficavam retidos justamente quando o
+  # disco aperta, e a guarda (6G) parava a run com symbols novos
+  # ainda ocupando espaco. Comecar aos 20G tambem espalha o IO.
   while true; do
-    sleep "${SYMBOLS_PRUNE_INTERVAL_SECS:-120}"
+    sleep "${SYMBOLS_PRUNE_INTERVAL_SECS:-60}"
     local free_kb
     free_kb="$(df -Pk . 2>/dev/null | awk 'NR==2 {print $4}')"
-    if [ -n "$free_kb" ] && [ "$free_kb" -lt 12582912 ] \
+    if [ -n "$free_kb" ] && [ "$free_kb" -lt 20971520 ] \
        && [ -d out/target/product/a10/symbols ]; then
       echo "poda symbols sob pressao: livre ${free_kb}KB; symbols=$(du -sh out/target/product/a10/symbols 2>/dev/null | awk '{print $1}')"
-      find out/target/product/a10/symbols -type f -mmin +10 -delete 2>/dev/null || true
+      find out/target/product/a10/symbols -type f -mmin +2 -delete 2>/dev/null || true
       find out/target/product/a10/symbols -depth -type d -empty -delete 2>/dev/null || true
       df -h . || true
     fi
@@ -922,6 +972,9 @@ elif [ "$MKA_RC" -eq 125 ]; then
   df -h . || true
   du -sh out "$CCACHE_DIR" prebuilts .repo 2>/dev/null || true
   du -sh out/* out/target/product/a10/* prebuilts/* 2>/dev/null | sort -rh | head -25 || true
+  du -sh out/soong/.intermediates out/host out/target/product/a10/obj \
+    out/target/product/a10/symbols external frameworks packages \
+    system hardware vendor device art kernel 2>/dev/null || true
   exit 125
 elif [ "$MKA_RC" -ne 0 ]; then
   echo "mka falhou com codigo $MKA_RC (ccache bancado pra proxima run)" >&2
@@ -932,7 +985,9 @@ set -u
 # --- coleta ----------------------------------------------------------------
 OUT="out/target/product/a10"
 ls -lh "$OUT"/*.zip
-cp "$OUT"/*.zip "$ARTIFACTS/"
+# mv, nao cp: mesmo disco, e com o disco no limite duplicar o zip
+# (~1.5-2G) na coleta pode falhar depois do build ter fechado.
+mv "$OUT"/*.zip "$ARTIFACTS/"
 ( cd "$ARTIFACTS" && md5sum ./*.zip > md5sums.txt && cat md5sums.txt )
 command -v ccache >/dev/null 2>&1 && ccache -s || true
 echo "BUILD OK: zip em $ARTIFACTS"
